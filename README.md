@@ -1,0 +1,133 @@
+# Maywater
+
+A month calendar in the traditional Danish layout — one column per month, one row per day, week numbers on Mondays, and greyed-out days off — as a single, dependency-free web component that runs straight from your disk.
+
+Maywater is inspired by the paper calendars from [Mayland](https://www.mayland.dk/), the Danish calendar brand — the name is a play on theirs. If you like this layout on paper, [their calendars are in the Mayland webshop](https://www.mayland.dk/collections/kalendere-1). Maywater is an independent hobby project, not affiliated with or endorsed by Mayland. Mayland® is a registered trademark of Mayland-Burde A/S.
+
+![Three months in Maywater: weekends and holidays shaded, week numbers on Mondays, holiday names and a work-day count under each month](docs/screenshot.png)
+
+- **Offline.** Open `index.html` from Finder or Explorer. No server, no build step, no install.
+- **Your days, your files.** Which days are grey comes from ordinary `.ics` calendar files — a national one, your workplace's, your team's. Nothing is built in, not even weekends.
+- **Edit and reload.** Calendars are read from disk every time the page loads, so a changed file shows up on the next reload.
+- **Prints well.** The months on screen print side by side on A4 (or A3 / Letter), and the browser's print dialog can save them as PDF.
+
+## Getting started
+
+1. Open `index.html` in Chrome or Edge.
+2. Click ☰ (top right) → **Åbn .ics-fil…** and pick `calendars/dk-2027-2036.ics`, the Danish calendar for 2027–2036.
+3. Optionally add `calendars/kontor-2027-12.ics`, a small example "office" calendar.
+4. Use ‹ and › to move between months, and **I dag** to return to today.
+
+Maywater remembers which files you opened. After a browser restart Chrome may ask once for permission to read them again — click **Giv adgang til filerne** in the ☰ menu.
+
+## Reading the calendar
+
+| You see | Meaning |
+|---|---|
+| Whole row grey | Day off (Sundays, holidays) |
+| Only the day label grey | Partial day off (traditional Saturday, half days) |
+| Red day number | A named day off, such as Juledag |
+| Bold number on the right | ISO week number, on Mondays |
+| Name next to the date | Holiday or observance, e.g. Luciadag |
+| Count under each month | Work days in that month (and how many are left, in the current month) |
+
+Hover over a grey date (or focus it with Tab) to see which calendar made it grey.
+
+## Calendar files
+
+Maywater reads standard iCalendar (`.ics`) files. Each event marks one day or a range of days, and its `CATEGORIES` decides how the day looks:
+
+| `CATEGORIES` | Shown as | Work day? |
+|---|---|---|
+| `NON-WORKING` | Whole row grey | No |
+| `PARTIAL-NON-WORKING` | Day label grey | No |
+| `OBSERVANCE` | Name only | Yes |
+
+```
+BEGIN:VCALENDAR
+VERSION:2.0
+X-WR-CALNAME:Kontoret
+BEGIN:VEVENT
+UID:kontor-20271217@example
+DTSTAMP:20261129T000000Z
+DTSTART;VALUE=DATE:20271217
+SUMMARY:Julefrokost
+CATEGORIES:PARTIAL-NON-WORKING
+END:VEVENT
+END:VCALENDAR
+```
+
+- `SUMMARY` is the name shown on the day (optional). `X-WR-CALNAME` names the calendar in the menu; otherwise the file name is used.
+- A range uses `DTEND` (the end date is not included). Timed events count on the days they touch.
+- Several calendars can be shown at once — for example a national calendar plus a team calendar. All shading is the same grey; where calendars disagree, the strictest category wins.
+- Recurring events (`RRULE`) are ignored on purpose: blocking many days should take the effort of listing each one.
+- Events without one of the three categories (meetings, seminars) are read but not drawn yet.
+
+The ☰ menu lets you show or hide each calendar, remove it, or see its file name by hovering. A calendar is labelled **tom** if it has no usable events, **mangler** if the file has moved, and **kræver adgang** while waiting for permission.
+
+## Printing
+
+Choose **Udskriv…** in the ☰ menu (or the browser's own Print). The months currently shown are printed side by side, with day rows filling the page and lining up across months:
+
+- 1–3 months print on A4 portrait, 4–6 on A4 landscape, and more continue 6 per page.
+- Navigation and menus are left out; grey shading and red holiday numbers are kept.
+- Pick **Save as PDF** in the print dialog for a PDF.
+
+## Using it in your own page
+
+Maywater is meant to be the only thing on its page (it sets the page's print size).
+
+```html
+<script src="maywater-view.js" defer></script>
+<maywater-view datetime="2027-12" paper="A4"></maywater-view>
+```
+
+| Attribute | Meaning |
+|---|---|
+| `datetime` | First month shown, `YYYY-MM` (default: the current month) |
+| `months` | Number of months shown, or `auto` to fit the width (default) |
+| `paper` | `A4` (default), `A3` or `letter` |
+| `lang` | `da` (default) or `en`; inherited from the page |
+| `id` | Views with different ids keep separate calendar lists |
+
+Any element inside with `slot="YYYY-MM-DD"` is shown as a note on that day:
+
+```html
+<maywater-view datetime="2027-12">
+  <span slot="2027-12-10">Tandlæge 9:30</span>
+</maywater-view>
+```
+
+Colours can be changed with the CSS custom properties `--maywater-text`, `--maywater-muted`, `--maywater-bg`, `--maywater-line`, `--maywater-shade` and `--maywater-accent`. The full API and design notes are in [docs/architecturedefinition.md](docs/architecturedefinition.md).
+
+## Browser support
+
+| Browser | Status |
+|---|---|
+| Chrome, Edge | Full support, including remembering files across reloads |
+| Firefox, Safari | Works, but files must be opened again after each reload (no File System Access API) |
+
+## Development
+
+```
+index.html          demo page
+maywater-view.js    the whole component — one classic script, no dependencies
+calendars/          example calendars
+docs/               system and architecture definitions, screenshot
+test/               tests and their tooling
+```
+
+Tests run in Node with jsdom (a development-only dependency):
+
+```
+cd test
+npm install
+npm test            # unit and component tests
+npm run scale       # generates a 10-year calendar + 10 team calendars and prints timings
+```
+
+## License
+
+Maywater is dedicated to the public domain under [CC0 1.0](LICENSE). No rights are reserved: use, change and share it for any purpose, without asking and without credit.
+
+Mayland® is a registered trademark of Mayland-Burde A/S and is not covered by this dedication.

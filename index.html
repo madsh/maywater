@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="da">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Maywater</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body {
+      margin: 0;
+      padding: 16px;
+      background: Canvas;
+      color: CanvasText;
+      font-family: Verdana, Geneva, sans-serif;
+    }
+    main { max-width: 90rem; margin: 0 auto; }
+    @media print { body { padding: 0; } }
+  </style>
+  <script src="maywater-view.js" defer></script>
+</head>
+<body>
+  <main>
+    <!-- Open .ics files from the ☰ menu, e.g. calendars/dk-2027-12.ics.
+         Any element with slot="YYYY-MM-DD" inside is shown as a note on that day. -->
+    <maywater-view datetime="2027-12"></maywater-view>
+  </main>
+</body>
+</html>

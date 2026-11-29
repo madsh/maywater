@@ -1,0 +1,1132 @@
+// SPDX-License-Identifier: CC0-1.0
+// Maywater is dedicated to the public domain. See LICENSE.
+//
+// <maywater-view> — a traditional Danish month calendar as a dependency-free web component.
+//
+// Made to run offline from file://: one classic script, no modules, no network.
+// Calendars are local .ics files the viewer opens from the ☰ menu. They are read
+// from disk again on every page load (and when the window regains focus), so
+// editing a file and reloading shows the change.
+//
+// Remembering files across reloads uses the File System Access API (Chrome, Edge):
+// file handles and show/hide choices are kept in IndexedDB — never the file text.
+// The browser may ask once per session for read access ("Giv adgang" in the menu).
+// Browsers without the API (Firefox, Safari) fall back to a plain file input;
+// files must then be opened again after a reload.
+//
+// Usage
+//   <script src="maywater-view.js" defer></script>
+//   <maywater-view></maywater-view>
+//
+// Attributes
+//   datetime  first month to show, "YYYY-MM" or "YYYY-MM-DD" (default: current month)
+//   months    number of months to show, or "auto" to fill the available width (default: auto)
+//   lang      UI language, inherited from ancestors: da (default) or en
+//   id        optional; views with different ids keep separate calendar lists
+//   paper     print paper: A4 (default), A3 or letter
+//
+// Printing
+//   The months shown are printed side by side, rows filling the page height.
+//   Up to 3 months print portrait, 4–6 landscape, more continue 6 per page.
+//   Maywater assumes it is the only content on the page: it sets the page's
+//   @page size and margins. "Udskriv…" in the ☰ menu opens the print dialog
+//   (which can also save as PDF).
+//
+// Calendars (.ics)
+//   Each VEVENT covers one day or a range (DTSTART / DTEND, DTEND exclusive).
+//   CATEGORIES:NON-WORKING          day shaded grey, not a work day
+//   CATEGORIES:PARTIAL-NON-WORKING  day label shaded grey, not a work day
+//   CATEGORIES:OBSERVANCE           name shown, still a work day
+//   SUMMARY                         optional name
+//   Several calendars can be shown at once; the strictest category wins.
+//   Hovering or focusing a shaded date shows which calendar(s) shaded it.
+//   Recurring events (RRULE / RDATE) are ignored by design: blocking many days
+//   should take the effort of listing each one.
+//
+// Slots
+//   Any light-DOM child with slot="YYYY-MM-DD" is shown as a note on that day.
+//
+// API
+//   addCalendar(source)              a FileSystemFileHandle or File; resolves to its summary
+//   removeCalendar(id)
+//   setCalendarVisible(id, visible)
+//   reload()                         read every calendar from disk again
+//   ready                            promise for the current load / reload
+//   calendars                        [{ id, name, fileName, visible, status }]
+//                                    status: loading | ok | empty | missing | permission
+//   shift(months), goToday()
+//
+// Events
+//   maywater-navigate          after navigation, detail: { datetime: "YYYY-MM" }
+//   maywater-calendars-change  after calendars are added, removed, shown, hidden or re-read
+
+(() => {
+  'use strict';
+
+  // ---------------------------------------------------------------------------
+  // Calendar data: pure functions, no DOM. Exposed as globalThis.Maywater.
+  // ---------------------------------------------------------------------------
+
+  const KINDS = ['NON-WORKING', 'PARTIAL-NON-WORKING', 'OBSERVANCE'];
+  const RANK = { OBSERVANCE: 1, 'PARTIAL-NON-WORKING': 2, 'NON-WORKING': 3 };
+  const MAX_EVENT_DAYS = 366;
+
+  /** Local-date key in the form YYYY-MM-DD. */
+  function toKey(date) {
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, '0');
+    const d = String(date.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  /** "YYYY-MM" or "YYYY-MM-DD" as a *local* date at the 1st (new Date("…") would be UTC). */
+  function parseMonth(value) {
+    const match = /^(\d{4})-(\d{1,2})/.exec(value || '');
+    if (!match) return null;
+    const month = Number(match[2]) - 1;
+    if (month < 0 || month > 11) return null;
+    return new Date(Number(match[1]), month, 1);
+  }
+
+  function addDays(date, days) {
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
+  }
+
+  function isoWeek(date) {
+    const copy = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+    const day = copy.getUTCDay() || 7;
+    copy.setUTCDate(copy.getUTCDate() + 4 - day);
+    const yearStart = new Date(Date.UTC(copy.getUTCFullYear(), 0, 1));
+    return Math.ceil(((copy - yearStart) / 86400000 + 1) / 7);
+  }
+
+  function unescapeText(value) {
+    return value.replace(/\\([\\;,nN])/g, (_, c) => (c === 'n' || c === 'N' ? '\n' : c));
+  }
+
+  /** DATE or DATE-TIME → { at, day, allDay }. "Z" is converted to local; floating/TZID taken as local. */
+  function parseDateValue(value) {
+    const m = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z)?)?$/.exec((value || '').trim());
+    if (!m) return null;
+    const [, y, mo, d, h, mi, s, utc] = m;
+    if (h === undefined) {
+      const day = new Date(+y, +mo - 1, +d);
+      return { at: day, day, allDay: true };
+    }
+    const at = utc ? new Date(Date.UTC(+y, +mo - 1, +d, +h, +mi, +s)) : new Date(+y, +mo - 1, +d, +h, +mi, +s);
+    return { at, day: new Date(at.getFullYear(), at.getMonth(), at.getDate()), allDay: false };
+  }
+
+  function toEvent(props) {
+    if ((props.STATUS || '').trim().toUpperCase() === 'CANCELLED') return null;
+    if ('RRULE' in props || 'RDATE' in props) return null; // no recurring events, by design
+    const start = parseDateValue(props.DTSTART);
+    if (!start) return null;
+
+    const end = parseDateValue(props.DTEND);
+    let last = start.day;
+    if (end) {
+      const endsAtMidnight = end.allDay || (end.at.getHours() === 0 && end.at.getMinutes() === 0);
+      last = endsAtMidnight ? addDays(end.day, -1) : end.day;
+      if (last < start.day) last = start.day;
+    }
+
+    const categories = (props.CATEGORIES || '').split(',').map((c) => c.trim().toUpperCase());
+    const kind = KINDS.find((k) => categories.includes(k)) || null;
+    const time = start.allDay
+      ? null
+      : `${String(start.at.getHours()).padStart(2, '0')}:${String(start.at.getMinutes()).padStart(2, '0')}`;
+
+    return { start: start.day, end: last, time, kind, name: unescapeText(props.SUMMARY || '').trim() };
+  }
+
+  /** iCalendar text → { name, events: [{ start, end, time, kind, name }] }. */
+  function parseCalendar(text) {
+    // RFC 5545 unfolding: a line starting with space or tab continues the previous one.
+    const lines = text.replace(/\r\n|\r/g, '\n').replace(/\n[ \t]/g, '').split('\n');
+    const calendar = { name: '', events: [] };
+    let props = null;
+    let depth = 0; // nested components such as VALARM
+
+    for (const line of lines) {
+      if (line === 'BEGIN:VEVENT') {
+        props = {};
+        depth = 0;
+        continue;
+      }
+      if (line === 'END:VEVENT') {
+        const event = props && toEvent(props);
+        if (event) calendar.events.push(event);
+        props = null;
+        continue;
+      }
+      if (props && line.startsWith('BEGIN:')) depth++;
+      if (props && line.startsWith('END:')) depth--;
+
+      const colon = line.indexOf(':');
+      if (colon < 0) continue;
+      const property = line.slice(0, colon).split(';')[0].toUpperCase();
+      const value = line.slice(colon + 1);
+
+      if (!props) {
+        if (property === 'X-WR-CALNAME') calendar.name = unescapeText(value).trim();
+      } else if (depth === 0 && !(property in props)) {
+        props[property] = value;
+      }
+    }
+    return calendar;
+  }
+
+  /**
+   * Merge calendars ({ name, events }) into a Map of YYYY-MM-DD → { kind, items }.
+   * `kind` is the strictest kind any calendar gives the day; `items` lists every
+   * event touching the day as { name, time, kind, calendar }.
+   */
+  function indexDays(calendars) {
+    const days = new Map();
+    calendars.forEach((calendar, order) => {
+      for (const event of calendar.events) {
+        if (!event.kind && !event.name) continue;
+        let date = event.start;
+        for (let n = 0; date <= event.end && n < MAX_EVENT_DAYS; n++, date = addDays(date, 1)) {
+          const key = toKey(date);
+          let entry = days.get(key);
+          if (!entry) days.set(key, (entry = { kind: null, items: [] }));
+          if (event.kind && RANK[event.kind] > (RANK[entry.kind] || 0)) entry.kind = event.kind;
+          entry.items.push({
+            name: event.name,
+            time: n === 0 ? event.time : null,
+            kind: event.kind,
+            calendar: calendar.name || '',
+            order,
+          });
+        }
+      }
+    });
+    for (const entry of days.values()) {
+      entry.items.sort((a, b) => a.order - b.order || (a.time || '').localeCompare(b.time || ''));
+    }
+    return days;
+  }
+
+  function parseDays(text) {
+    return indexDays([parseCalendar(text)]);
+  }
+
+  function isWorkingDay(date, days) {
+    const kind = days.get(toKey(date))?.kind;
+    return kind !== 'NON-WORKING' && kind !== 'PARTIAL-NON-WORKING';
+  }
+
+  /** { total, remaining } work days in a month, or null if no calendar gives the month any kind. */
+  function workingDays(year, month, days, from) {
+    const prefix = toKey(new Date(year, month, 1)).slice(0, 8);
+    const hasData = [...days].some(([key, entry]) => entry.kind && key.startsWith(prefix));
+    if (!hasData) return null;
+
+    const last = new Date(year, month + 1, 0).getDate();
+    let total = 0;
+    let remaining = 0;
+    for (let day = 1; day <= last; day++) {
+      const date = new Date(year, month, day);
+      if (!isWorkingDay(date, days)) continue;
+      total++;
+      if (from && date >= from) remaining++;
+    }
+    return { total, remaining };
+  }
+
+  globalThis.Maywater = {
+    KINDS, toKey, parseMonth, addDays, isoWeek, parseCalendar, indexDays, parseDays, isWorkingDay, workingDays,
+  };
+
+  if (typeof customElements === 'undefined') return; // e.g. Node: data functions only
+
+  // ---------------------------------------------------------------------------
+  // Remembered calendars: file handles + visibility in IndexedDB.
+  // Replaceable (globalThis.Maywater.handleStore) so tests can use memory instead.
+  // ---------------------------------------------------------------------------
+
+  function openDatabase() {
+    return new Promise((resolve, reject) => {
+      const request = indexedDB.open('maywater-view', 1);
+      request.onupgradeneeded = () => request.result.createObjectStore('lists');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+  }
+
+  const handleStore = {
+    async get(key) {
+      if (typeof indexedDB === 'undefined') return undefined;
+      const db = await openDatabase();
+      return new Promise((resolve, reject) => {
+        const request = db.transaction('lists').objectStore('lists').get(key);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+    },
+    async set(key, value) {
+      if (typeof indexedDB === 'undefined') return;
+      const db = await openDatabase();
+      return new Promise((resolve, reject) => {
+        const transaction = db.transaction('lists', 'readwrite');
+        transaction.objectStore('lists').put(value, key);
+        transaction.oncomplete = () => resolve();
+        transaction.onerror = () => reject(transaction.error);
+      });
+    },
+  };
+  globalThis.Maywater.handleStore = handleStore;
+
+  // ---------------------------------------------------------------------------
+  // The <maywater-view> element
+  // ---------------------------------------------------------------------------
+
+  const strings = {
+    da: {
+      previous: 'Forrige måned', next: 'Næste måned', today: 'I dag', week: 'Uge',
+      workdays: 'arbejdsdage', left: 'tilbage', noData: 'Ingen kalenderdata',
+      menu: 'Kalendere', open: 'Åbn .ics-fil…', print: 'Udskriv…', remove: 'Fjern',
+      empty: 'Ingen kalendere endnu.',
+      hint: 'Filerne læses igen, når siden genindlæses.',
+      hintNoHandles: 'Denne browser kan ikke huske filer – åbn dem igen efter genindlæsning.',
+      grant: 'Giv adgang til filerne', saveError: 'Kunne ikke huske kalenderne i denne browser.',
+      status: { loading: '…', empty: 'tom', missing: 'mangler', permission: 'kræver adgang' },
+      kinds: { 'NON-WORKING': 'Fridag', 'PARTIAL-NON-WORKING': 'Delvis fridag' },
+    },
+    en: {
+      previous: 'Previous month', next: 'Next month', today: 'Today', week: 'Week',
+      workdays: 'work days', left: 'left', noData: 'No calendar data',
+      menu: 'Calendars', open: 'Open .ics file…', print: 'Print…', remove: 'Remove',
+      empty: 'No calendars yet.',
+      hint: 'Files are read again when the page reloads.',
+      hintNoHandles: 'This browser cannot remember files – open them again after a reload.',
+      grant: 'Allow access to the files', saveError: 'Could not remember the calendars in this browser.',
+      status: { loading: '…', empty: 'empty', missing: 'missing', permission: 'needs access' },
+      kinds: { 'NON-WORKING': 'Day off', 'PARTIAL-NON-WORKING': 'Partial day off' },
+    },
+  };
+
+  const MAX_MONTHS = 12;
+  const PAPERS = { A4: ['210mm', '297mm'], A3: ['297mm', '420mm'], LETTER: ['8.5in', '11in'] };
+  const PRINT_MARGIN = '10mm';
+  const MIN_MONTH_WIDTH_EM = 13;
+
+  const style = `
+    :host {
+      --maywater-text: #111;
+      --maywater-muted: #555;
+      --maywater-bg: #fff;
+      --maywater-line: #a0a0a0;
+      --maywater-shade: #cfcfcf;
+      --maywater-accent: #b32222;
+      display: block;
+      font-family: Verdana, Geneva, sans-serif;
+      color: var(--maywater-text);
+    }
+    @media (prefers-color-scheme: dark) {
+      :host {
+        --maywater-text: #e8e8e8;
+        --maywater-muted: #aaa;
+        --maywater-bg: #1b1b1b;
+        --maywater-line: #555;
+        --maywater-shade: #3a3a3a;
+        --maywater-accent: #ff6b6b;
+      }
+    }
+    :host([hidden]) { display: none; }
+
+    button {
+      font: inherit;
+      font-size: 0.85em;
+      color: inherit;
+      background: var(--maywater-bg);
+      border: 1px solid var(--maywater-line);
+      border-radius: 4px;
+      padding: 0.25em 0.75em;
+      cursor: pointer;
+    }
+    button:hover { background: var(--maywater-shade); }
+    :focus-visible { outline: 2px solid var(--maywater-accent); outline-offset: 1px; }
+
+    /* Navigation and calendar menu */
+    nav {
+      position: relative;
+      display: flex;
+      gap: 0.25em;
+      margin-bottom: 0.75em;
+    }
+    .burger {
+      position: relative;
+      display: grid;
+      place-items: center;
+      padding: 0.25em 0.5em;
+      margin-left: auto;
+    }
+    .burger svg { width: 1em; height: 1em; display: block; }
+    .burger.attention::after {
+      content: '';
+      position: absolute;
+      top: -0.2em;
+      right: -0.2em;
+      width: 0.5em;
+      height: 0.5em;
+      border-radius: 50%;
+      background: var(--maywater-accent);
+    }
+    .panel {
+      position: absolute;
+      top: calc(100% + 0.25em);
+      right: 0;
+      z-index: 3;
+      box-sizing: border-box;
+      width: min(22em, 100%);
+      padding: 0.75em;
+      font-size: 0.85em;
+      background: var(--maywater-bg);
+      border: 1px solid var(--maywater-line);
+      border-radius: 6px;
+      box-shadow: 0 4px 16px rgb(0 0 0 / 0.2);
+    }
+    .panel[hidden], .panel [hidden] { display: none; }
+    .panel h3 { margin: 0 0 0.5em; font-size: 1em; }
+    .cals { list-style: none; margin: 0 0 0.75em; padding: 0; }
+    .cals li { display: flex; align-items: center; gap: 0.25em; padding: 0.15em 0; }
+    .cals label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.4em; cursor: pointer; }
+    .cals .cal-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .cals .status { flex: none; font-size: 0.85em; color: var(--maywater-muted); }
+    .cals .status:empty { display: none; }
+    .cals .status.problem { color: var(--maywater-accent); }
+    .cals .remove { border: 0; padding: 0.1em 0.4em; color: var(--maywater-muted); }
+    .panel .actions { display: flex; flex-wrap: wrap; gap: 0.4em; }
+    .panel .actions button { font-size: 1em; }
+    .panel p { margin: 0 0 0.75em; color: var(--maywater-muted); }
+    .panel p:empty { display: none; }
+    .panel .message { color: var(--maywater-accent); }
+    .panel .hint { margin: 0.75em 0 0; font-size: 0.9em; }
+
+    /* Months */
+    .months {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, ${MIN_MONTH_WIDTH_EM}em), 1fr));
+      gap: 1.5em 1em;
+      align-items: start;
+    }
+    h2 {
+      margin: 0 0 0.25em;
+      font-size: 1em;
+      font-weight: bold;
+      text-align: center;
+    }
+    ol {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      border: 1px solid var(--maywater-line);
+      border-bottom: 0;
+      background: var(--maywater-bg);
+    }
+    ol > li {
+      position: relative;
+      display: flex;
+      align-items: stretch;
+      min-height: 1.6em;
+      line-height: 1.6em;
+      border-bottom: 1px solid var(--maywater-line);
+    }
+    .label {
+      display: flex;
+      flex: none;
+      width: 3.2em;
+      padding: 0 0.3em;
+      border-right: 1px solid var(--maywater-line);
+    }
+    .wd { flex: 1; text-decoration: none; }
+    .num { text-align: right; }
+    .note {
+      flex: 1;
+      min-width: 0;
+      padding: 0 0.3em;
+      font-size: 0.75em;
+      line-height: 2.13em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .note ::slotted(*) { color: var(--maywater-muted); margin-left: 0.4em; }
+    .week {
+      flex: none;
+      padding: 0 0.4em;
+      font-weight: bold;
+    }
+
+    /* PARTIAL-NON-WORKING: only the day label is shaded. */
+    .partial .label { background: var(--maywater-shade); }
+    /* NON-WORKING: the whole row is shaded; named ones get a red day number. */
+    .off { background: var(--maywater-shade); }
+    .off.named .num { color: var(--maywater-accent); }
+    .today .label { box-shadow: inset 0.25em 0 0 var(--maywater-accent); font-weight: bold; }
+
+    /* Source tooltip on shaded dates */
+    .label[tabindex] { cursor: help; }
+    .label:focus-visible { outline-offset: -2px; }
+    .tip {
+      display: none;
+      position: absolute;
+      left: 0;
+      top: 100%;
+      z-index: 2;
+      width: max-content;
+      max-width: 20em;
+      padding: 0.4em 0.6em;
+      font-size: 0.75em;
+      line-height: 1.4;
+      font-weight: normal;
+      white-space: normal;
+      color: var(--maywater-text);
+      background: var(--maywater-bg);
+      border: 1px solid var(--maywater-line);
+      border-radius: 4px;
+      box-shadow: 0 2px 8px rgb(0 0 0 / 0.2);
+    }
+    .label:hover .tip, .label:focus .tip { display: block; }
+    .tip strong { display: block; margin-bottom: 0.2em; }
+    .tip ul { margin: 0; padding: 0 0 0 1em; }
+    .tip .src { color: var(--maywater-muted); }
+
+    .summary {
+      margin: 0.3em 0 0;
+      font-size: 0.8em;
+      text-align: center;
+      color: var(--maywater-muted);
+    }
+
+    /* Print: the months shown side by side, day rows filling the page height
+       and lining up across months. Page size is set by the component (@page). */
+    @media print {
+      nav, .tip { display: none !important; }
+      :host {
+        --maywater-text: #000;
+        --maywater-muted: #444;
+        --maywater-bg: #fff;
+        --maywater-shade: #d6d6d6;
+        --maywater-line: #888;
+        --maywater-accent: #b32222;
+        print-color-adjust: exact;
+        -webkit-print-color-adjust: exact;
+      }
+      .months {
+        grid-template-columns: repeat(var(--print-columns, 1), minmax(0, 1fr));
+        gap: 0 4mm;
+      }
+      section {
+        container-type: inline-size;
+        break-inside: avoid;
+      }
+      h2 {
+        height: 7mm;
+        margin: 0;
+        font-size: clamp(9pt, 6cqi, 16pt);
+        line-height: 7mm;
+      }
+      ol > li {
+        box-sizing: border-box; /* row borders count inside the row height */
+        min-height: 0;
+        /* printable height (set from paper size) minus heading and footer, 31 rows */
+        height: calc((var(--print-height, 277mm) - 14mm) / 31);
+        line-height: 1;
+        font-size: clamp(6pt, 5cqi, 12pt);
+      }
+      .label, .note, .week { display: flex; align-items: center; }
+      .note { line-height: 1; }
+      .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.3; }
+      .today .label { box-shadow: none; font-weight: inherit; }
+      .summary {
+        height: 5mm;
+        margin: 0;
+        font-size: clamp(6pt, 4cqi, 9pt);
+        line-height: 5mm;
+      }
+    }
+  `;
+
+  const shellTemplate = document.createElement('template');
+  shellTemplate.innerHTML = `
+    <style>${style}</style>
+    <nav part="nav">
+      <button type="button" data-action="previous">‹</button>
+      <button type="button" data-action="today"></button>
+      <button type="button" data-action="next">›</button>
+      <button type="button" class="burger" data-action="menu" aria-expanded="false" aria-controls="panel">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      </button>
+      <div class="panel" id="panel" part="menu" hidden>
+        <h3></h3>
+        <ul class="cals"></ul>
+        <p class="empty"></p>
+        <p class="message" role="status"></p>
+        <div class="actions">
+          <button type="button" class="grant" data-action="grant" hidden></button>
+          <button type="button" class="open" data-action="open"></button>
+          <button type="button" class="print" data-action="print"></button>
+        </div>
+        <input type="file" accept=".ics,text/calendar" multiple hidden>
+        <p class="hint"></p>
+      </div>
+    </nav>
+    <div class="months" part="months" aria-live="polite"></div>
+  `;
+
+  const monthTemplate = document.createElement('template');
+  monthTemplate.innerHTML = `
+    <section part="month">
+      <h2></h2>
+      <ol></ol>
+      <p class="summary"></p>
+    </section>
+  `;
+
+  const dayTemplate = document.createElement('template');
+  dayTemplate.innerHTML = `
+    <li part="day">
+      <span class="label"><abbr class="wd"></abbr><time class="num"></time></span>
+      <span class="note"><span class="name"></span><slot></slot></span>
+      <span class="week"></span>
+    </li>
+  `;
+
+  const calendarRowTemplate = document.createElement('template');
+  calendarRowTemplate.innerHTML = `
+    <li>
+      <label><input type="checkbox"><span class="cal-name"></span></label>
+      <span class="status"></span>
+      <button type="button" class="remove" data-action="remove">✕</button>
+    </li>
+  `;
+
+  function readFileText(file) {
+    if (file.text) return file.text();
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsText(file);
+    });
+  }
+
+  function newId() {
+    return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  }
+
+  function thisMonth() {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1);
+  }
+
+  function capitalize(text) {
+    return text.charAt(0).toLocaleUpperCase() + text.slice(1);
+  }
+
+  class MaywaterView extends HTMLElement {
+    static observedAttributes = ['datetime', 'months', 'lang', 'id', 'paper'];
+
+    #start = null;
+    #autoCount = 1;
+    #resizeObserver = null;
+    // [{ id, handle, file, fileName, visible, status, calendar }]
+    // handle: FileSystemFileHandle (remembered) — or file: File (this session only)
+    #records = [];
+    #days = new Map();
+    #message = '';
+    #ready = Promise.resolve();
+    #onDocumentClick = (event) => {
+      if (!event.composedPath().includes(this)) this.#toggleMenu(false);
+    };
+    #onFocus = () => this.reload();
+    #printing = false;
+    #onBeforePrint = () => { this.#printing = true; };
+    #onAfterPrint = () => { this.#printing = false; };
+
+    constructor() {
+      super();
+      this.attachShadow({ mode: 'open' });
+      this.shadowRoot.appendChild(shellTemplate.content.cloneNode(true));
+      const nav = this.shadowRoot.querySelector('nav');
+
+      nav.addEventListener('click', (event) => {
+        const button = event.target.closest('button');
+        if (!button) return;
+        const action = button.dataset.action;
+        if (action === 'previous') this.shift(-1);
+        if (action === 'next') this.shift(1);
+        if (action === 'today') this.goToday();
+        if (action === 'menu') this.#toggleMenu();
+        if (action === 'open') this.#pickFiles();
+        if (action === 'grant') this.#grantAccess();
+        if (action === 'print') {
+          this.#toggleMenu(false);
+          window.print();
+        }
+        if (action === 'remove') this.removeCalendar(button.closest('li').dataset.id);
+      });
+
+      nav.addEventListener('change', (event) => {
+        const input = event.target;
+        if (input.type === 'checkbox') this.setCalendarVisible(input.closest('li').dataset.id, input.checked);
+        if (input.type === 'file') {
+          const files = [...input.files];
+          input.value = '';
+          this.#ready = files.reduce((done, file) => done.then(() => this.addCalendar(file)), Promise.resolve());
+        }
+      });
+
+      this.shadowRoot.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && !this.#panel.hidden) {
+          this.#toggleMenu(false);
+          this.shadowRoot.querySelector('.burger').focus();
+        }
+      });
+    }
+
+    connectedCallback() {
+      this.#resizeObserver ??= new ResizeObserver(() => this.#updateAutoCount());
+      this.#resizeObserver.observe(this);
+      document.addEventListener('click', this.#onDocumentClick);
+      window.addEventListener('focus', this.#onFocus);
+      window.addEventListener('beforeprint', this.#onBeforePrint);
+      window.addEventListener('afterprint', this.#onAfterPrint);
+      this.#restore();
+    }
+
+    disconnectedCallback() {
+      this.#resizeObserver?.disconnect();
+      document.removeEventListener('click', this.#onDocumentClick);
+      window.removeEventListener('focus', this.#onFocus);
+      window.removeEventListener('beforeprint', this.#onBeforePrint);
+      window.removeEventListener('afterprint', this.#onAfterPrint);
+    }
+
+    attributeChangedCallback(name) {
+      if (!this.isConnected) return;
+      if (name === 'id') this.#restore();
+      else this.render();
+    }
+
+    // --- Calendars -----------------------------------------------------------
+
+    get #storageKey() {
+      return `${this.id || 'default'}:calendars`;
+    }
+
+    get #panel() {
+      return this.shadowRoot.querySelector('.panel');
+    }
+
+    get #canRemember() {
+      return typeof window.showOpenFilePicker === 'function';
+    }
+
+    /** Resolves when the current load, reload or add has finished. */
+    get ready() {
+      return this.#ready;
+    }
+
+    get calendars() {
+      return this.#records.map((r) => ({
+        id: r.id,
+        name: r.calendar?.name || r.fileName,
+        fileName: r.fileName,
+        visible: r.visible,
+        status: r.status,
+      }));
+    }
+
+    /** Add a FileSystemFileHandle (remembered) or File (this session only). Re-adding the same file is a no-op. */
+    async addCalendar(source) {
+      const isHandle = typeof source.getFile === 'function';
+      let record = null;
+      for (const r of this.#records) {
+        const same = isHandle
+          ? Boolean(r.handle && (await r.handle.isSameEntry?.(source)))
+          : !r.handle && r.fileName === source.name;
+        if (same) record = r;
+      }
+      if (!record) {
+        record = { id: newId(), handle: null, file: null, fileName: source.name, visible: true, status: 'loading', calendar: null };
+        this.#records.push(record);
+      }
+      if (isHandle) record.handle = source;
+      else record.file = source;
+
+      await this.#read(record);
+      this.#commit();
+      return this.calendars.find((c) => c.id === record.id);
+    }
+
+    removeCalendar(id) {
+      this.#records = this.#records.filter((r) => r.id !== id);
+      this.#commit();
+    }
+
+    setCalendarVisible(id, visible) {
+      const record = this.#records.find((r) => r.id === id);
+      if (!record) return;
+      record.visible = Boolean(visible);
+      this.#commit();
+    }
+
+    /** Read every calendar from disk again. */
+    reload() {
+      this.#ready = Promise.all(this.#records.map((r) => this.#read(r))).then(() => this.#changed());
+      return this.#ready;
+    }
+
+    /** Read one calendar's file. Never throws; the outcome is in record.status. */
+    async #read(record, { ask = false } = {}) {
+      try {
+        let file = record.file;
+        if (record.handle) {
+          let permission = (await record.handle.queryPermission?.({ mode: 'read' })) ?? 'granted';
+          if (permission !== 'granted' && ask) permission = await record.handle.requestPermission({ mode: 'read' });
+          if (permission !== 'granted') {
+            record.status = 'permission';
+            return;
+          }
+          file = await record.handle.getFile();
+        }
+        record.calendar = parseCalendar(await readFileText(file));
+        record.status = record.calendar.events.length ? 'ok' : 'empty';
+      } catch {
+        record.calendar = null;
+        record.status = 'missing';
+      }
+    }
+
+    #pickFiles() {
+      if (!this.#canRemember) {
+        this.shadowRoot.querySelector('input[type=file]').click();
+        return;
+      }
+      this.#ready = (async () => {
+        let handles;
+        try {
+          handles = await window.showOpenFilePicker({
+            multiple: true,
+            types: [{ description: 'iCalendar', accept: { 'text/calendar': ['.ics'] } }],
+          });
+        } catch {
+          return; // picker cancelled
+        }
+        for (const handle of handles) await this.addCalendar(handle);
+      })();
+      return this.#ready;
+    }
+
+    /** Must run from a click: asks the browser for read access to remembered files. */
+    #grantAccess() {
+      const waiting = this.#records.filter((r) => r.status === 'permission');
+      this.#ready = Promise.all(waiting.map((r) => this.#read(r, { ask: true }))).then(() => this.#changed());
+      return this.#ready;
+    }
+
+    async #restore() {
+      const key = this.#storageKey;
+      this.#records = [];
+      const load = (async () => {
+        let saved = [];
+        try {
+          saved = (await globalThis.Maywater.handleStore.get(key)) || [];
+        } catch {
+          // IndexedDB unavailable or blocked: start empty.
+        }
+        if (key !== this.#storageKey) return;
+        const restored = saved
+          .filter((s) => s && s.handle)
+          .map((s) => ({ id: s.id, handle: s.handle, file: null, fileName: s.handle.name, visible: s.visible !== false, status: 'loading', calendar: null }));
+        // Keep anything opened while the remembered list was loading.
+        const addedMeanwhile = this.#records;
+        this.#records = [...restored, ...addedMeanwhile];
+        this.#reindex();
+        await Promise.all(restored.map((r) => this.#read(r)));
+        if (addedMeanwhile.length) this.#commit();
+        else this.#changed();
+      })();
+      this.#ready = load;
+      return load;
+    }
+
+    /** Persist the list (handles + visibility), then redraw and notify. */
+    #commit() {
+      const saved = this.#records.filter((r) => r.handle).map((r) => ({ id: r.id, handle: r.handle, visible: r.visible }));
+      const failed = () => {
+        this.#message = this.#strings.saveError;
+        this.#renderMenu(this.#strings);
+      };
+      this.#message = '';
+      try {
+        Promise.resolve(globalThis.Maywater.handleStore.set(this.#storageKey, saved)).catch(failed);
+      } catch {
+        failed();
+      }
+      this.#changed();
+    }
+
+    #changed() {
+      this.#reindex();
+      this.dispatchEvent(new CustomEvent('maywater-calendars-change', { detail: { calendars: this.calendars }, bubbles: true, composed: true }));
+    }
+
+    #reindex() {
+      const shown = this.#records
+        .filter((r) => r.visible && r.calendar)
+        .map((r) => ({ ...r.calendar, name: r.calendar.name || r.fileName }));
+      this.#days = indexDays(shown);
+      this.render();
+    }
+
+    #toggleMenu(open = this.#panel.hidden) {
+      this.#panel.hidden = !open;
+      this.shadowRoot.querySelector('.burger').setAttribute('aria-expanded', String(open));
+    }
+
+    // --- Navigation ----------------------------------------------------------
+
+    get #language() {
+      return this.closest('[lang]')?.getAttribute('lang') || 'da';
+    }
+
+    get #strings() {
+      return strings[this.#language.slice(0, 2)] || strings.en;
+    }
+
+    get monthCount() {
+      const value = this.getAttribute('months');
+      if (value && value !== 'auto') return Math.min(MAX_MONTHS, Math.max(1, parseInt(value, 10) || 1));
+      return this.#autoCount;
+    }
+
+    /** The first month shown, as a Date at the 1st. */
+    get start() {
+      return new Date(this.#start ?? parseMonth(this.getAttribute('datetime')) ?? thisMonth());
+    }
+
+    shift(offset) {
+      const start = this.start;
+      this.#navigate(new Date(start.getFullYear(), start.getMonth() + offset, 1));
+    }
+
+    goToday() {
+      this.#navigate(thisMonth());
+    }
+
+    #navigate(date) {
+      this.#start = date;
+      this.render();
+      const datetime = toKey(date).slice(0, 7);
+      this.dispatchEvent(new CustomEvent('maywater-navigate', { detail: { datetime }, bubbles: true, composed: true }));
+    }
+
+    #updateAutoCount() {
+      if (this.#printing) return; // keep the months the viewer chose while the paper width applies
+      const fontSize = parseFloat(getComputedStyle(this).fontSize) || 16;
+      const gap = fontSize; // matches the 1em column gap
+      const columnWidth = MIN_MONTH_WIDTH_EM * fontSize;
+      const count = Math.max(1, Math.min(MAX_MONTHS, Math.floor((this.clientWidth + gap) / (columnWidth + gap))));
+      if (count !== this.#autoCount) {
+        this.#autoCount = count;
+        if (!this.hasAttribute('months') || this.getAttribute('months') === 'auto') this.render();
+      }
+    }
+
+    // --- Rendering -----------------------------------------------------------
+
+    render() {
+      const lang = this.#language;
+      const t = this.#strings;
+      const [previous, today, next, burger] = this.shadowRoot.querySelectorAll('nav > button');
+      burger.setAttribute('aria-label', t.menu);
+      burger.title = t.menu;
+      burger.classList.toggle('attention', this.#records.some((r) => r.status === 'missing' || r.status === 'permission'));
+      previous.setAttribute('aria-label', t.previous);
+      previous.title = t.previous;
+      next.setAttribute('aria-label', t.next);
+      next.title = t.next;
+      today.textContent = t.today;
+      this.#renderMenu(t);
+      this.#updatePrintLayout();
+
+      const start = this.start;
+      const fragment = document.createDocumentFragment();
+      for (let i = 0; i < this.monthCount; i++) {
+        fragment.appendChild(this.#renderMonth(start.getFullYear(), start.getMonth() + i, lang, t));
+      }
+      this.shadowRoot.querySelector('.months').replaceChildren(fragment);
+    }
+
+    /** Print layout for the months shown: columns per page and the page's @page size. */
+    get printLayout() {
+      const count = this.monthCount;
+      const orientation = count <= 3 ? 'portrait' : 'landscape';
+      const columns = Math.min(count, orientation === 'portrait' ? 3 : 6);
+      const paper = PAPERS[(this.getAttribute('paper') || 'A4').toUpperCase()] ? (this.getAttribute('paper') || 'A4').toUpperCase() : 'A4';
+      return { paper, orientation, columns };
+    }
+
+    #updatePrintLayout() {
+      const { paper, orientation, columns } = this.printLayout;
+      const [short, long] = PAPERS[paper];
+      const size = orientation === 'portrait' ? `${short} ${long}` : `${long} ${short}`;
+      // Maywater is the only content on the page, so it owns the page size.
+      let page = document.getElementById('maywater-view-page');
+      if (!page) {
+        page = document.createElement('style');
+        page.id = 'maywater-view-page';
+        document.head.appendChild(page);
+      }
+      page.textContent = `@page { size: ${size}; margin: ${PRINT_MARGIN}; }`;
+      const months = this.shadowRoot.querySelector('.months');
+      months.style.setProperty('--print-columns', columns);
+      months.style.setProperty('--print-height', `calc(${orientation === 'portrait' ? long : short} - 2 * ${PRINT_MARGIN})`);
+    }
+
+    #renderMenu(t) {
+      const panel = this.#panel;
+      panel.querySelector('h3').textContent = t.menu;
+      panel.querySelector('.open').textContent = t.open;
+      panel.querySelector('.print').textContent = t.print;
+      const grant = panel.querySelector('.grant');
+      grant.textContent = t.grant;
+      grant.hidden = !this.#records.some((r) => r.status === 'permission');
+      panel.querySelector('.hint').textContent = this.#canRemember ? t.hint : t.hintNoHandles;
+      panel.querySelector('.empty').textContent = this.#records.length ? '' : t.empty;
+      panel.querySelector('.message').textContent = this.#message;
+
+      const rows = this.calendars.map((calendar) => {
+        const row = calendarRowTemplate.content.cloneNode(true).firstElementChild;
+        row.dataset.id = calendar.id;
+        row.querySelector('input').checked = calendar.visible;
+        const name = row.querySelector('.cal-name');
+        name.textContent = calendar.name;
+        name.title = calendar.fileName;
+        const status = row.querySelector('.status');
+        status.textContent = t.status[calendar.status] || '';
+        status.classList.toggle('problem', calendar.status === 'missing' || calendar.status === 'permission');
+        const remove = row.querySelector('.remove');
+        remove.setAttribute('aria-label', `${t.remove} ${calendar.name}`);
+        remove.title = t.remove;
+        return row;
+      });
+      panel.querySelector('.cals').replaceChildren(...rows);
+    }
+
+    #renderMonth(year, monthIndex, lang, t) {
+      const first = new Date(year, monthIndex, 1);
+      year = first.getFullYear();
+      const month = first.getMonth();
+      const now = new Date();
+      const todayDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      const todayKey = toKey(todayDate);
+      const isCurrentMonth = todayDate.getFullYear() === year && todayDate.getMonth() === month;
+
+      const monthFormat = new Intl.DateTimeFormat(lang, { month: 'long', year: 'numeric' });
+      const weekdayNarrow = new Intl.DateTimeFormat(lang, { weekday: 'narrow' });
+      const weekdayLong = new Intl.DateTimeFormat(lang, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+
+      const section = monthTemplate.content.cloneNode(true).firstElementChild;
+      const heading = section.querySelector('h2');
+      heading.textContent = capitalize(monthFormat.format(first));
+      heading.id = `m-${toKey(first).slice(0, 7)}`;
+      section.setAttribute('aria-labelledby', heading.id);
+
+      const list = section.querySelector('ol');
+      const lastDay = new Date(year, month + 1, 0).getDate();
+
+      for (let day = 1; day <= lastDay; day++) {
+        const date = new Date(year, month, day);
+        const key = toKey(date);
+        const info = this.#days.get(key);
+        const items = info?.items || [];
+
+        const li = dayTemplate.content.cloneNode(true).firstElementChild;
+        li.dataset.date = key;
+        if (info?.kind === 'NON-WORKING') li.classList.add('off');
+        if (info?.kind === 'PARTIAL-NON-WORKING') li.classList.add('partial');
+        if (info?.kind === 'OBSERVANCE') li.classList.add('observance');
+        // Names: only events that carry a kind are drawn for now.
+        const named = items.filter((item) => item.kind && item.name);
+        if (named.length) li.classList.add('named');
+        if (key === todayKey) {
+          li.classList.add('today');
+          li.setAttribute('aria-current', 'date');
+        }
+
+        const wd = li.querySelector('.wd');
+        wd.textContent = weekdayNarrow.format(date).toUpperCase();
+        wd.title = weekdayLong.format(date);
+
+        const num = li.querySelector('.num');
+        num.textContent = day;
+        num.dateTime = key;
+
+        const names = [...new Set(named.map((item) => item.name))].join(' · ');
+        li.querySelector('.name').textContent = names;
+        if (names) li.querySelector('.note').title = names;
+
+        const shading = items.filter((item) => t.kinds[item.kind]);
+        if (shading.length) this.#addSourceTip(li, key, wd.title, shading, t);
+
+        li.querySelector('slot').name = key;
+
+        if (date.getDay() === 1) {
+          const week = li.querySelector('.week');
+          const number = isoWeek(date);
+          week.textContent = number;
+          week.title = `${t.week} ${number}`;
+        }
+
+        list.appendChild(li);
+      }
+
+      const summary = section.querySelector('.summary');
+      const count = workingDays(year, month, this.#days, isCurrentMonth ? todayDate : null);
+      if (!count) {
+        summary.textContent = t.noData;
+      } else {
+        summary.textContent = `${count.total} ${t.workdays}`;
+        if (isCurrentMonth) summary.textContent += ` · ${count.remaining} ${t.left}`;
+      }
+
+      return section;
+    }
+
+    /** Tooltip on the date label listing what shaded the day, and from which calendar. */
+    #addSourceTip(li, key, heading, items, t) {
+      const label = li.querySelector('.label');
+      const tip = document.createElement('span');
+      tip.className = 'tip';
+      tip.id = `tip-${key}`;
+      tip.setAttribute('role', 'tooltip');
+
+      const title = document.createElement('strong');
+      title.textContent = capitalize(heading);
+      const list = document.createElement('ul');
+      for (const item of items) {
+        const entry = document.createElement('li');
+        entry.textContent = item.name ? `${t.kinds[item.kind]}: ${item.name} ` : `${t.kinds[item.kind]} `;
+        const source = document.createElement('span');
+        source.className = 'src';
+        source.textContent = `(${item.calendar})`;
+        entry.appendChild(source);
+        list.appendChild(entry);
+      }
+      tip.append(title, list);
+      label.appendChild(tip);
+      label.tabIndex = 0;
+      label.setAttribute('aria-describedby', tip.id);
+      li.querySelector('.wd').removeAttribute('title'); // the tip replaces it
+    }
+  }
+
+  customElements.define('maywater-view', MaywaterView);
+})();

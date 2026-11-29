@@ -1,0 +1,132 @@
+# Architecture Definition
+
+## Overview
+Maywater is a browser-native calendar prototype organized around a static HTML shell, CSS styling layer, and JavaScript DOM renderer. The project prioritizes semantic HTML, lightweight structure, and a traditional Danish month layout with a compact visual rhythm.
+
+## Principles
+- Browser-native first: avoid framework dependencies and use native browser APIs wherever practical.
+- Semantically clear markup: use custom element-like structure where possible, captioning month and day labels through generated DOM nodes.
+- Template reuse: keep repeated day markup declarative and lightweight by cloning templates for per-day fragments.
+- Single-source styling: separate CSS concerns from data generation rules and reduce the DOM to the essential contents.
+- Offline mindset: open `index.html` directly from the file system (`file://`). No server, no build step, no runtime dependencies.
+
+## Proposed Components
+### HTML Shell
+The project includes a minimal root HTML page with a custom element called maywater-view.
+
+### Webcomponent
+Should declare custom element. Should be using template and slots, specifically for the day element. 
+
+### Styling Layer
+The styling layer in CSS should emphasize the traditional Danish month style, regular square cells, visual distinctions for weekends, and a clean, print-friendly font family. Specific classes for workday, weekend, sunday and holidays. 
+
+
+
+
+
+## Data Model
+The data model revolves around:
+- Year and month objects
+- Weekday indexes and date ranges
+- Holiday names and calendar notes
+- Working-day and non-working-day classification
+- Month and day metadata used for custom element attributes such as `name` and `datetime`
+
+## Interaction Flow
+1. Load the static HTML page.
+2. Initialize calendar state for the current month.
+3. Generate month and day nodes in the DOM.
+4. Support previous, next, and today navigation.
+5. Display the month-note total of working days below the month grid.
+
+## Technical Stack
+- HTML
+- CSS
+- JavaScript
+- No server: runs from `file://` in a local browser
+
+## Future Extensions
+- Support more than one month in a visual half-year view.
+- Expand holiday data and country rules.
+- Move from generated DOM tables to custom semantic elements and templates.
+- Introduce accessible ARIA-friendly labels and print-friendly rendering.
+
+
+## Example usage
+
+```html
+<script src="maywater-view.js" defer></script>
+<maywater-view datetime="2027-12"></maywater-view>
+```
+Calendars are then opened from the ☰ menu.
+
+## Current Implementation
+
+```
+index.html        demo page (page styles inline)
+maywater-view.js    the whole component: one classic script
+calendars/        example .ics files
+docs/             these documents and the mockup
+test/             tests and their tooling (jsdom), kept out of the root
+```
+
+`maywater-view.js` is a classic script, not an ES module, because module scripts do not load from `file://`. Pure calendar functions are exposed as `globalThis.Maywater`; the `<maywater-view>` element uses one shadow root and cloned `<template>`s.
+
+Tests: `cd test && npm install && npm test`.
+
+### Attributes
+- `datetime` — first month shown, `YYYY-MM` or `YYYY-MM-DD` (default: current month)
+- `months` — number of months, or `auto` to fill available width (default)
+- `lang` — inherited from ancestors; `da` (default) or `en` for UI text; weekday letters and month names come from `Intl`
+- `id` — optional; views with different ids keep separate calendar lists
+- `paper` — print paper: `A4` (default), `A3` or `letter`
+
+### Calendars and the ☰ menu
+A `file://` page cannot read local files by path, so the viewer opens them:
+
+- ☰ (top right) opens a menu listing every calendar: a checkbox to show/hide it, its name (`X-WR-CALNAME`, or the file name; hovering shows the file name), a status label, and ✕ to remove it. All calendars are equal.
+- **Files are read from disk on every page load**, and again when the browser window regains focus — edit an `.ics`, reload, and the change shows. Nothing from the file is copied into browser storage.
+- This uses the File System Access API (Chrome, Edge): the file *handles* and each calendar's show/hide choice are kept in IndexedDB. After a browser restart Chrome may ask once for read access; a "Giv adgang til filerne" button appears in the menu for that (Chrome can then offer "Allow on every visit").
+- Browsers without that API (Firefox, Safari) fall back to a plain file input. Files then last only until the page is reloaded, and the menu says so.
+- Status labels: `tom` (the file has no usable events), `mangler` (the file cannot be read, e.g. moved or deleted), `kræver adgang` (waiting for permission). The ☰ button gets a red dot while any calendar is `mangler` or `kræver adgang`.
+- Files are not validated; whatever daily events can be read from them are used.
+
+### Printing
+Maywater is meant to be the only component on the page, so it owns the page's print setup. Printing is plain CSS — the browser's print dialog also saves as PDF, so no PDF library is needed.
+
+- The months shown on screen are printed side by side, one column each. Day rows fill the page height and line up across months; each month keeps its work-day footer.
+- 1–3 months print portrait, 4–6 landscape; more than 6 continue on further pages, 6 per page.
+- The component writes a single `@page` rule (paper size from `paper`, 10 mm margins) into the document head, and sizes rows from that paper height.
+- Text scales with the column width. Navigation, menu, tooltips and the today marker are left out; grey shading and red day numbers print.
+- While printing, the automatic month count is frozen, so the narrower paper does not change which months print.
+- "Udskriv…" in the ☰ menu opens the print dialog.
+
+### Calendar format
+Standard iCalendar. Each `VEVENT` covers one day or a range (`DTSTART` / `DTEND`, end date exclusive; timed events count on the days they touch).
+
+| `CATEGORIES` | Shown as | Work day? |
+|---|---|---|
+| `NON-WORKING` | Whole row grey; red day number if named | No |
+| `PARTIAL-NON-WORKING` | Day label grey (traditional Saturday) | No |
+| `OBSERVANCE` | Name only | Yes |
+
+- Nothing is built in — not even weekends. Days not marked by any shown calendar are working days; a month with no marked days shows "Ingen kalenderdata" instead of a count.
+- Shading from all shown calendars is grey, with no colour per calendar. If calendars disagree, the strictest wins (`NON-WORKING` > `PARTIAL-NON-WORKING` > `OBSERVANCE`).
+- Hovering or focusing a shaded date shows a tooltip listing each reason and its calendar.
+- Only events with one of the three categories show their name on the row. Plain events (meetings, seminars) are read but not drawn yet.
+- Recurring events (`RRULE`, `RDATE`) are ignored by design: blocking many days should take the effort of listing each one. Cancelled events are ignored too.
+
+### Slots
+Each day exposes a named slot equal to its date, so the page can add notes:
+
+```html
+<maywater-view datetime="2027-12">
+  <span slot="2027-12-10">Tandlæge 9:30</span>
+</maywater-view>
+```
+
+### Script API and events
+`addCalendar(fileHandleOrFile)`, `removeCalendar(id)`, `setCalendarVisible(id, visible)`, `reload()`, `ready`, `calendars`, `printLayout`, `shift(months)`, `goToday()`. Events: `maywater-navigate`, `maywater-calendars-change`.
+
+### Styling hooks
+CSS custom properties `--maywater-text`, `--maywater-muted`, `--maywater-bg`, `--maywater-line`, `--maywater-shade`, `--maywater-accent`, and parts `nav`, `menu`, `months`, `month`, `day`. Dark mode and print styles are built in.
