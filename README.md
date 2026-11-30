@@ -70,7 +70,7 @@ END:VCALENDAR
 
 An all-day event without `CATEGORIES` is part of a project plan:
 
-- If it covers **two or more dates**, it's an **activity**, drawn as a soft red bar down its days along the right edge of the month (on top of everything else), with its name in dark red on the first day. Overlapping activities get their own lanes. Hover over a bar to see its name and dates.
+- If it covers **two or more dates**, it's an **activity**, drawn as a soft red bar down its days along the right edge of the month (on top of everything else), with **▼ Name** on the first day (the ▼ in the bar colour, the name in dark red). Overlapping activities get their own lanes. Hover over a bar to see its name and dates.
 - If it's on a **single date**, it's a **milestone**, shown as **◆ Name** on that day, with the date in the same soft red as the bars.
 - Timed events (meetings) are not part of the plan and are not drawn.
 

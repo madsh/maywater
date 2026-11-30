@@ -585,6 +585,31 @@
     .bar.first::before { top: 0.3em; border-top-left-radius: 0.225em; border-top-right-radius: 0.225em; }
     .bar.last::before { bottom: 0.3em; border-bottom-left-radius: 0.225em; border-bottom-right-radius: 0.225em; }
     .plan-name { color: var(--maywater-plan); }
+    /* ◆ before a milestone's name, ▼ before an activity's: inline SVG on the same
+       6×10 box (see planSymbol), so the ▼ is exactly the lower half of the ◆.
+       The character itself is kept for copying and screen readers but not shown. */
+    .plan-name .symbol { color: var(--maywater-plan-bar); }
+    .plan-name .symbol svg {
+      /* 1.75 × a capital letter's height, 6:10 like one, centred on the
+         capitals' midline; the ▼ is the ◆'s lower half. */
+      height: 1.28em; /* 1.75 × Verdana's cap height, for browsers without the cap unit */
+      height: 1.75cap;
+      aspect-ratio: 6 / 10;
+      width: auto;
+      margin-right: 0.1em;
+      vertical-align: -0.375cap;
+      fill: currentColor;
+    }
+    /* Lift the ▼ (the lower half of the box) so its centre is on the midline too. */
+    .plan-name:not(.milestone) .symbol svg { vertical-align: 0.0625cap; }
+    .plan-name .symbol .sr {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
     /* Milestones share the bars' colour: the ◆, its name and the date. */
     .plan-name.milestone,
     li[data-milestone] .wd,
@@ -745,6 +770,29 @@
   function thisMonth() {
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth(), 1);
+  }
+
+  // Plan symbols as inline SVG on the same 6×10 box (a capital letter's
+  // proportions): ◆ for a milestone, and for an activity ▼, which is exactly the
+  // lower half of the ◆.
+  const SYMBOL_PATHS = { '◆': 'M3 0 6 5 3 10 0 5Z', '▼': 'M0 5H6L3 10Z' };
+  const SVG = 'http://www.w3.org/2000/svg';
+
+  /** <span class="symbol"><svg>…</svg><span class="sr">◆</span></span>: drawn as the shape, read and copied as the character. */
+  function planSymbol(character) {
+    const mark = document.createElement('span');
+    mark.className = 'symbol';
+    const svg = document.createElementNS(SVG, 'svg');
+    svg.setAttribute('viewBox', '0 0 6 10');
+    svg.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS(SVG, 'path');
+    path.setAttribute('d', SYMBOL_PATHS[character]);
+    svg.appendChild(path);
+    const text = document.createElement('span');
+    text.className = 'sr';
+    text.textContent = character;
+    mark.append(svg, text);
+    return mark;
   }
 
   function capitalize(text) {
@@ -1275,11 +1323,11 @@
             title,
           }]);
         }
-        if (activity.name && activity.start >= first) addName(toKey(activity.start), { text: activity.name });
+        if (activity.name && activity.start >= first) addName(toKey(activity.start), { symbol: '▼', text: activity.name });
       }
       for (const milestone of this.#plan.milestones) {
         if (milestone.start < first || milestone.start > last) continue;
-        addName(toKey(milestone.start), { text: `◆ ${milestone.name}`.trim(), milestone: true });
+        addName(toKey(milestone.start), { symbol: '◆', text: milestone.name, milestone: true });
       }
       return { lanes, bars, names };
     }
@@ -1336,11 +1384,13 @@
         const names = [...new Set(named.map((item) => item.name))].join(' · ');
         const nameElement = li.querySelector('.name');
         nameElement.textContent = names;
-        for (const { text, milestone } of plan.names.get(key) || []) {
+        for (const { symbol, text, milestone } of plan.names.get(key) || []) {
           const span = document.createElement('span');
           span.className = milestone ? 'plan-name milestone' : 'plan-name';
           if (milestone) li.dataset.milestone = '';
-          span.textContent = nameElement.textContent ? ` · ${text}` : text;
+          if (nameElement.textContent) span.append(' · ');
+          span.append(planSymbol(symbol));
+          if (text) span.append(` ${text}`);
           nameElement.appendChild(span);
         }
         if (nameElement.textContent) li.querySelector('.note').title = nameElement.textContent;

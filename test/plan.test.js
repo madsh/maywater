@@ -1,4 +1,4 @@
-// Project plan: uncategorised all-day events. Two or more dates → activity (a bar), one date → milestone (◆).
+// Project plan: uncategorised all-day events. Two or more dates → activity (▼ name and a bar), one date → milestone (◆ name).
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { setupDom, mount, row, readCalendar, fakeHandle } from './dom.js';
@@ -52,13 +52,16 @@ test('assignLanes puts overlapping activities in separate lanes and reuses free 
   assert.equal(lanes, 2);
 });
 
-test('activities are bars with rounded ends, milestones a ◆ with their name', async () => {
+test('activities are ▼ names and bars with rounded ends, milestones a ◆ with their name', async () => {
   const view = await mount({ datetime: '2027-12' }, { calendars: [DK, PLAN] });
   assert.deepEqual(bars(view, '2027-12-01'), [{ lane: 0, first: true, last: false }]);
   assert.deepEqual(bars(view, '2027-12-10'), [{ lane: 0, first: false, last: false }]);
   assert.deepEqual(bars(view, '2027-12-17'), [{ lane: 0, first: false, last: true }]);
   assert.deepEqual(bars(view, '2027-12-18'), []);
-  assert.equal(nameOf(view, '2027-12-01'), 'Forundersøgelse');
+  assert.equal(nameOf(view, '2027-12-01'), '▼ Forundersøgelse');
+  assert.equal(row(view, '2027-12-01').querySelector('.symbol').textContent, '▼');
+  assert.equal(row(view, '2027-12-01').querySelector('.symbol svg path').getAttribute('d'), 'M0 5H6L3 10Z');        // lower half…
+  assert.equal(row(view, '2027-12-21').querySelector('.symbol svg path').getAttribute('d'), 'M3 0 6 5 3 10 0 5Z');  // …of the ◆
   assert.equal(nameOf(view, '2027-12-02'), '');
   assert.equal(nameOf(view, '2027-12-21'), '◆ Beslutning');
   assert.ok(row(view, '2027-12-21').querySelector('.milestone'));
