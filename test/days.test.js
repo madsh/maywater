@@ -8,12 +8,39 @@ const KONTOR = 'kontor-2027-12.ics';
 
 before(setupDom);
 
-test('Mondays start a week (a hairline), and no week numbers are shown', async () => {
+test('each week has one faint week number, over its Monday–Saturday rows', async () => {
   const view = await mount({ datetime: '2027-12' });
-  const starts = [...view.shadowRoot.querySelectorAll('li[data-week-start]')].map((li) => li.dataset.date);
-  assert.deepEqual(starts, ['2027-12-06', '2027-12-13', '2027-12-20', '2027-12-27']);
-  assert.equal(view.shadowRoot.querySelector('.week'), null);
+  const marks = [...view.shadowRoot.querySelectorAll('.week-mark')].map((m) => ({
+    week: m.textContent, from: m.style.getPropertyValue('--from'), count: m.style.getPropertyValue('--count'),
+  }));
+  // Over Monday–Saturday, so Sundays stay free.
+  assert.deepEqual(marks, [
+    { week: '48', from: '0', count: '4' },   // Wed 1 – Sat 4
+    { week: '49', from: '5', count: '6' },   // Mon 6 – Sat 11
+    { week: '50', from: '12', count: '6' },
+    { week: '51', from: '19', count: '6' },
+    { week: '52', from: '26', count: '5' },  // Mon 27 – Fri 31
+  ]);
+  assert.equal(view.shadowRoot.querySelector('.weeks').style.getPropertyValue('--rows'), '31');
+  assert.equal(view.shadowRoot.querySelector('.weeks').getAttribute('aria-hidden'), 'true');
   view.remove();
+});
+
+test('a part-week that is only a Sunday still gets its number there', async () => {
+  const view = await mount({ datetime: '2027-08' });   // Aug 2027 starts on Sunday 1 (week 30)
+  const first = view.shadowRoot.querySelector('.week-mark');
+  assert.equal(first.textContent, '30');
+  assert.equal(first.style.getPropertyValue('--from'), '0');
+  assert.equal(first.style.getPropertyValue('--count'), '1');
+  view.remove();
+});
+
+test('ISO week numbers', () => {
+  const { isoWeek } = window.Maywater;
+  assert.equal(isoWeek(new window.Date(2026, 0, 1)), 1);
+  assert.equal(isoWeek(new window.Date(2027, 0, 1)), 53); // a Friday that belongs to 2026-W53
+  assert.equal(isoWeek(new window.Date(2027, 11, 13)), 50);
+  assert.equal(isoWeek(new window.Date(2024, 11, 30)), 1);
 });
 
 test('NON-WORKING shades the whole row, PARTIAL-NON-WORKING only the label', async () => {
@@ -30,10 +57,8 @@ test('NON-WORKING shades the whole row, PARTIAL-NON-WORKING only the label', asy
 test('names come from SUMMARY; OBSERVANCE is named but not shaded', async () => {
   const view = await mount({ datetime: '2027-12' }, { calendars: [DK] });
   assert.equal(row(view, '2027-12-24').querySelector('.name').textContent, 'Juleaften');
-  assert.ok(row(view, '2027-12-24').classList.contains('named'));
   const lucia = row(view, '2027-12-13');
   assert.equal(lucia.querySelector('.name').textContent, 'Luciadag');
-  assert.ok(lucia.classList.contains('observance'));
   assert.ok(!lucia.classList.contains('off') && !lucia.classList.contains('partial'));
   assert.equal(row(view, '2027-12-04').querySelector('.name').textContent, '');
   view.remove();

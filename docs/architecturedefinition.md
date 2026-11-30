@@ -77,9 +77,7 @@ Tests: `cd test && npm install && npm test`.
 ### Attributes
 - `datetime` — first month shown, `YYYY-MM` or `YYYY-MM-DD` (default: current month)
 - `months` — number of months, or `auto` to fill available width (default)
-- `lang` — inherited from ancestors; `da` (default) or `en` for UI text; weekday letters and month names come from `Intl`
 - `id` — optional; views with different ids keep separate calendar lists
-- `paper` — print paper: `A4` (default), `A3` or `letter`
 
 ### Calendars and the ☰ menu
 A `file://` page cannot read local files by path, so the viewer opens them:
@@ -95,8 +93,8 @@ A `file://` page cannot read local files by path, so the viewer opens them:
 Maywater is meant to be the only component on the page, so it owns the page's print setup. Printing is plain CSS — the browser's print dialog also saves as PDF, so no PDF library is needed.
 
 - The months shown on screen are printed side by side, one column each. Day rows fill the page height and line up across months; each month keeps its work-day footer.
-- 1–3 months print portrait, 4–6 landscape; more than 6 continue on further pages, 6 per page.
-- The component writes a single `@page` rule (paper size from `paper`, 10 mm margins) into the document head, and sizes rows from that paper height.
+- 1–2 months print on one portrait page, 3–6 on one landscape page; more than 6 continue on further landscape pages, 6 per page. The grid always has 2 columns in portrait and 6 in landscape, so a month has the same width on every page whatever the count (1 month = half a portrait page).
+- The component writes a single `@page` rule (A4, 10 mm margins) into the document head, and sizes rows from that paper height.
 - Text scales with the column width. Navigation, menu, tooltips and the today marker are left out; grey shading prints.
 - While printing, the automatic month count is frozen, so the narrower paper does not change which months print.
 - "Udskriv…" in the ☰ menu opens the print dialog.
@@ -128,9 +126,9 @@ Each day exposes a named slot equal to its date, so the page can add notes:
 ```
 
 ### Script API and events
-`addCalendar(fileHandleOrFile)`, `removeCalendar(id)`, `setCalendarVisible(id, visible)`, `reload()`, `ready`, `calendars`, `printLayout`, `shift(months)`, `goToday()`. Events: `maywater-navigate`, `maywater-calendars-change`.
+`addCalendar(fileHandleOrFile)`, `removeCalendar(id)`, `setCalendarVisible(id, visible)`, `reload()`, `ready`, `calendars`, `printLayout`, `shift(months)`, `goToday()`.
 
 ### Styling hooks
-CSS custom properties `--maywater-text`, `--maywater-muted`, `--maywater-bg`, `--maywater-line`, `--maywater-faint` (weekday letters, day numbers and holiday names), `--maywater-shade`, `--maywater-accent`, `--maywater-range` (tint of a dragged range), `--maywater-plan` / `--maywater-plan-bar` (project 1 names / bars and milestones), `--maywater-plan-2` / `--maywater-plan-bar-2`, `--maywater-plan-3` / `--maywater-plan-bar-3`, and parts `nav`, `menu`, `months`, `month`, `day`. Dark mode and print styles are built in.
+CSS custom properties `--maywater-text`, `--maywater-muted`, `--maywater-bg`, `--maywater-line`, `--maywater-faint` (weekday letters, day numbers and holiday names), `--maywater-shade`, `--maywater-accent`, `--maywater-range` (tint of a dragged range), `--maywater-week` (week-number watermark), `--maywater-plan` / `--maywater-plan-bar` (project 1 names / bars and milestones), `--maywater-plan-2` / `--maywater-plan-bar-2`, `--maywater-plan-3` / `--maywater-plan-bar-3`, and parts `nav`, `menu`, `months`, `month`, `day`. Dark mode and print styles are built in.
 
-The default look follows Edward Tufte's advice on colour and data-ink: warm greys for structure (off-white `#fffff8` background, faint dates, light day-off shading), one accent hue (`#9e1b1b`) for what is tracked (the plan, today, a dragged range), no box or column divider, no week numbers, and a single hairline above each week (Mondays) instead of a line under every day.
+The default look follows Edward Tufte's advice on colour and data-ink: warm greys for structure (off-white `#fffff8` background, faint dates, light day-off shading), one accent hue (`#9e1b1b`) for what is tracked (the plan, today, a dragged range), no box, no column divider and no lines between days, and the ISO week number as a large, very faint watermark (`--maywater-week`, 6 %) over each week's Monday–Saturday rows, right of the date column, so Sundays and the dates stay clear. It is SVG text stretched to its box (`preserveAspectRatio="none"`): nearly the rows' full height, at most 0.6 × that height per digit wide, 1em clear of each side; a part-week that is only a Sunday uses that day. It lies under the rows, so the grey of days off hides it and it shows on workdays only; it takes no pointer events, and prints at 4 % instead of 6 %.

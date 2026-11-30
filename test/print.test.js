@@ -9,35 +9,18 @@ const pageRule = () => document.getElementById('maywater-view-page').textContent
 const printColumns = (view) => view.shadowRoot.querySelector('.months').style.getPropertyValue('--print-columns');
 const layout = (view) => JSON.parse(JSON.stringify(view.printLayout));
 
-test('up to 3 months print on A4 portrait, one column each', async () => {
-  for (const months of ['1', '3']) {
-    const view = await mount({ datetime: '2027-10', months });
-    assert.deepEqual(layout(view), { paper: 'A4', orientation: 'portrait', columns: Number(months) });
-    assert.equal(pageRule(), '@page { size: 210mm 297mm; margin: 10mm; }');
-    assert.equal(printColumns(view), months);
+test('1–2 months print on A4 portrait, 3–6 on A4 landscape, more on landscape pages of 6; columns (and so month widths) depend only on orientation', async () => {
+  const PORTRAIT = '@page { size: 210mm 297mm; margin: 10mm; }';
+  const LANDSCAPE = '@page { size: 297mm 210mm; margin: 10mm; }';
+  for (let months = 1; months <= 12; months++) {
+    const view = await mount({ datetime: '2027-01', months: String(months) });
+    const portrait = months <= 2;
+    const columns = portrait ? 2 : 6;                    // 1 month = half a portrait page; landscape always sixths
+    assert.deepEqual(layout(view), { orientation: portrait ? 'portrait' : 'landscape', columns }, `${months} months`);
+    assert.equal(pageRule(), portrait ? PORTRAIT : LANDSCAPE, `${months} months`);
+    assert.equal(printColumns(view), String(columns), `${months} months`);
     view.remove();
   }
-});
-
-test('4–6 months print on A4 landscape; more continue 6 per page', async () => {
-  const six = await mount({ datetime: '2027-07', months: '6' });
-  assert.deepEqual(layout(six), { paper: 'A4', orientation: 'landscape', columns: 6 });
-  assert.equal(pageRule(), '@page { size: 297mm 210mm; margin: 10mm; }');
-  six.remove();
-
-  const twelve = await mount({ datetime: '2027-01', months: '12' });
-  assert.equal(printColumns(twelve), '6');
-  twelve.remove();
-});
-
-test('the paper attribute picks A3 or letter; unknown values fall back to A4', async () => {
-  const view = await mount({ datetime: '2027-07', months: '6', paper: 'a3' });
-  assert.equal(pageRule(), '@page { size: 420mm 297mm; margin: 10mm; }');
-  view.setAttribute('paper', 'letter');
-  assert.equal(pageRule(), '@page { size: 11in 8.5in; margin: 10mm; }');
-  view.setAttribute('paper', 'B5');
-  assert.equal(pageRule(), '@page { size: 297mm 210mm; margin: 10mm; }');
-  view.remove();
 });
 
 test('only one @page rule is added, however often it renders', async () => {

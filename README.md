@@ -1,17 +1,17 @@
 # Maywater
 
-A month calendar in the traditional Danish layout — one column per month, one row per day, a hairline at the start of each week, and greyed-out days off — as a single, dependency-free web component that runs straight from your disk.
+A month calendar in the traditional Danish layout — one column per month, one row per day, a large faint number for each week, and greyed-out days off — as a single, dependency-free web component that runs straight from your disk.
 
 Maywater is inspired by the paper calendars from [Mayland](https://www.mayland.dk/), the Danish calendar brand — the name is a play on theirs. If you like this layout on paper, [their calendars are in the Mayland webshop](https://www.mayland.dk/collections/kalendere-1). Maywater is an independent hobby project, not affiliated with or endorsed by Mayland. Mayland® is a registered trademark of Mayland-Burde A/S.
 
-[![Three months in Maywater: weekends and holidays shaded, holiday names, three project plans with coloured activity bars and milestones, and a work-day count under each month](docs/screenshot.png)](https://madsh.github.io/maywater/)
+[![Three months in Maywater: weekends and holidays shaded, holiday names, faint week numbers, three project plans with coloured activity bars and milestones, and a work-day count under each month](docs/screenshot.png)](https://madsh.github.io/maywater/)
 
 **[Try it in your browser →](https://madsh.github.io/maywater/)** It opens with the Danish 2027–2036 calendar and three example project plans loaded. Add more from the ☰ menu; there are example files in [`calendars/`](calendars/).
 
 - **Offline.** Open `index.html` from Finder or Explorer. No server, no build step, no install.
 - **Your days, your files.** Which days are grey comes from ordinary `.ics` calendar files — a national one, your workplace's, your team's. Nothing is built in, not even weekends.
 - **Edit and reload.** Calendars are read from disk every time the page loads, so a changed file shows up on the next reload.
-- **Prints well.** The months on screen print side by side on A4 (or A3 / Letter), and the browser's print dialog can save them as PDF.
+- **Prints well.** The months on screen print side by side on A4, and the browser's print dialog can save them as PDF.
 
 ## Getting started
 
@@ -28,7 +28,7 @@ Maywater remembers which files you opened. After a browser restart Chrome may as
 |---|---|
 | Whole row grey | Day off (Sundays, holidays) |
 | Only the day label grey | Partial day off (traditional Saturday, half days) |
-| Hairline above a day | A new week starts (Monday) |
+| Large, very faint number | ISO week number, over that week's Monday–Saturday (clear of the dates and Sundays; hidden on grey days off) |
 | Name next to the date | Holiday or observance, e.g. Luciadag |
 | Count under each month | Work days in that month (and how many are left, in the current month) |
 
@@ -94,7 +94,8 @@ The ☰ menu lets you show or hide each calendar, remove it, or see its file nam
 
 Choose **Udskriv…** in the ☰ menu (or the browser's own Print). The months currently shown are printed side by side, with day rows filling the page and lining up across months:
 
-- 1–3 months print on A4 portrait, 4–6 on A4 landscape, and more continue 6 per page.
+- 1–2 months print on one A4 portrait page, 3–6 on one A4 landscape page, and more continue on landscape pages of 6 months.
+- A month is always half a portrait page or a sixth of a landscape page wide, so one month uses half the paper, three months half a landscape page, and every month has the same width on every page.
 - Navigation and menus are left out; grey shading is kept.
 - Pick **Save as PDF** in the print dialog for a PDF.
 
@@ -104,15 +105,13 @@ Maywater is meant to be the only thing on its page (it sets the page's print siz
 
 ```html
 <script src="maywater-view.js" defer></script>
-<maywater-view datetime="2027-12" paper="A4"></maywater-view>
+<maywater-view datetime="2027-12"></maywater-view>
 ```
 
 | Attribute | Meaning |
 |---|---|
 | `datetime` | First month shown, `YYYY-MM` (default: the current month) |
 | `months` | Number of months shown, or `auto` to fit the width (default) |
-| `paper` | `A4` (default), `A3` or `letter` |
-| `lang` | `da` (default) or `en`; inherited from the page |
 | `id` | Views with different ids keep separate calendar lists |
 
 Any element inside with `slot="YYYY-MM-DD"` is shown as a note on that day:
@@ -123,7 +122,7 @@ Any element inside with `slot="YYYY-MM-DD"` is shown as a note on that day:
 </maywater-view>
 ```
 
-Colours can be changed with the CSS custom properties `--maywater-text`, `--maywater-muted`, `--maywater-bg`, `--maywater-line`, `--maywater-faint` (weekday letters, day numbers and holiday names), `--maywater-shade`, `--maywater-accent`, `--maywater-range` (the tint of a dragged range) and `--maywater-plan` / `--maywater-plan-bar` (project 1: activity names / bars and milestones), `--maywater-plan-2` / `--maywater-plan-bar-2` and `--maywater-plan-3` / `--maywater-plan-bar-3` (projects 2 and 3). The full API and design notes are in [docs/architecturedefinition.md](docs/architecturedefinition.md).
+Colours can be changed with the CSS custom properties `--maywater-text`, `--maywater-muted`, `--maywater-bg`, `--maywater-line`, `--maywater-faint` (weekday letters, day numbers and holiday names), `--maywater-shade`, `--maywater-accent`, `--maywater-range` (the tint of a dragged range), `--maywater-week` (the week numbers) and `--maywater-plan` / `--maywater-plan-bar` (project 1: activity names / bars and milestones), `--maywater-plan-2` / `--maywater-plan-bar-2` and `--maywater-plan-3` / `--maywater-plan-bar-3` (projects 2 and 3). The full API and design notes are in [docs/architecturedefinition.md](docs/architecturedefinition.md).
 
 ## Browser support
 

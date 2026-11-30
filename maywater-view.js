@@ -21,13 +21,13 @@
 // Attributes
 //   datetime  first month to show, "YYYY-MM" or "YYYY-MM-DD" (default: current month)
 //   months    number of months to show, or "auto" to fill the available width (default: auto)
-//   lang      UI language, inherited from ancestors: da (default) or en
 //   id        optional; views with different ids keep separate calendar lists
-//   paper     print paper: A4 (default), A3 or letter
 //
 // Printing
 //   The months shown are printed side by side, rows filling the page height.
-//   Up to 3 months print portrait, 4–6 landscape, more continue 6 per page.
+//   1–2 months print on one portrait page, 3–6 on one landscape page, more
+//   continue on landscape pages of 6. A month is always 1/2 of a portrait or
+//   1/6 of a landscape page wide, so widths match across pages and printouts.
 //   Maywater assumes it is the only content on the page: it sets the page's
 //   @page size and margins. "Udskriv…" in the ☰ menu opens the print dialog
 //   (which can also save as PDF).
@@ -60,10 +60,7 @@
 //   calendars                        [{ id, name, fileName, visible, status }]
 //                                    status: loading | ok | empty | missing | permission
 //   shift(months), goToday()
-//
-// Events
-//   maywater-navigate          after navigation, detail: { datetime: "YYYY-MM" }
-//   maywater-calendars-change  after calendars are added, removed, shown, hidden or re-read
+
 
 (() => {
   'use strict';
@@ -95,6 +92,14 @@
 
   function addDays(date, days) {
     return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
+  }
+
+  function isoWeek(date) {
+    const copy = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+    const day = copy.getUTCDay() || 7;
+    copy.setUTCDate(copy.getUTCDate() + 4 - day);
+    const yearStart = new Date(Date.UTC(copy.getUTCFullYear(), 0, 1));
+    return Math.ceil(((copy - yearStart) / 86400000 + 1) / 7);
   }
 
   function unescapeText(value) {
@@ -283,7 +288,7 @@
   }
 
   globalThis.Maywater = {
-    KINDS, toKey, fromKey, parseMonth, addDays, parseCalendar, indexDays, parseDays, isWorkingDay, workingDays,
+    KINDS, toKey, fromKey, parseMonth, addDays, isoWeek, parseCalendar, indexDays, parseDays, isWorkingDay, workingDays,
     workingDaysBetween, planItems, assignLanes,
   };
 
@@ -330,36 +335,24 @@
   // The <maywater-view> element
   // ---------------------------------------------------------------------------
 
+  // UI text (Danish). Dates and month names come from Intl in the same language.
+  const LANG = 'da';
   const strings = {
-    da: {
-      previous: 'Forrige måned', next: 'Næste måned', today: 'I dag',
-      workday: 'arbejdsdag', workdays: 'arbejdsdage', left: 'tilbage', noData: 'Ingen kalenderdata',
-      menu: 'Kalendere', open: 'Åbn .ics-fil…', print: 'Udskriv…', remove: 'Fjern',
-      empty: 'Ingen kalendere endnu.',
-      hint: 'Filerne læses igen, når siden genindlæses.',
-      hintNoHandles: 'Denne browser kan ikke huske filer – åbn dem igen efter genindlæsning.',
-      grant: 'Giv adgang til filerne', saveError: 'Kunne ikke huske kalenderne i denne browser.',
-      status: { loading: '…', empty: 'tom', missing: 'mangler', permission: 'kræver adgang' },
-      tooManyProjects: 'maks. 3 projekter', project: 'Projekt',
-      kinds: { 'NON-WORKING': 'Fridag', 'PARTIAL-NON-WORKING': 'Delvis fridag' },
-    },
-    en: {
-      previous: 'Previous month', next: 'Next month', today: 'Today',
-      workday: 'work day', workdays: 'work days', left: 'left', noData: 'No calendar data',
-      menu: 'Calendars', open: 'Open .ics file…', print: 'Print…', remove: 'Remove',
-      empty: 'No calendars yet.',
-      hint: 'Files are read again when the page reloads.',
-      hintNoHandles: 'This browser cannot remember files – open them again after a reload.',
-      grant: 'Allow access to the files', saveError: 'Could not remember the calendars in this browser.',
-      status: { loading: '…', empty: 'empty', missing: 'missing', permission: 'needs access' },
-      tooManyProjects: 'max 3 projects', project: 'Project',
-      kinds: { 'NON-WORKING': 'Day off', 'PARTIAL-NON-WORKING': 'Partial day off' },
-    },
+    previous: 'Forrige måned', next: 'Næste måned', today: 'I dag',
+    workday: 'arbejdsdag', workdays: 'arbejdsdage', left: 'tilbage', noData: 'Ingen kalenderdata',
+    menu: 'Kalendere', open: 'Åbn .ics-fil…', print: 'Udskriv…', remove: 'Fjern',
+    empty: 'Ingen kalendere endnu.',
+    hint: 'Filerne læses igen, når siden genindlæses.',
+    hintNoHandles: 'Denne browser kan ikke huske filer – åbn dem igen efter genindlæsning.',
+    grant: 'Giv adgang til filerne', saveError: 'Kunne ikke huske kalenderne i denne browser.',
+    status: { loading: '…', empty: 'tom', missing: 'mangler', permission: 'kræver adgang' },
+    tooManyProjects: 'maks. 3 projekter',
+    kinds: { 'NON-WORKING': 'Fridag', 'PARTIAL-NON-WORKING': 'Delvis fridag' },
   };
 
   const MAX_MONTHS = 12;
   const MAX_PROJECTS = 3;
-  const PAPERS = { A4: ['210mm', '297mm'], A3: ['297mm', '420mm'], LETTER: ['8.5in', '11in'] };
+  const A4 = ['210mm', '297mm']; // short and long side
   const PRINT_MARGIN = '10mm';
   const MIN_MONTH_WIDTH_EM = 13;
 
@@ -374,6 +367,7 @@
       --maywater-shade: #eeeee8;
       --maywater-accent: #9e1b1b;
       --maywater-range: rgb(158 27 27 / 0.08);
+      --maywater-week: rgb(0 0 0 / 0.06);
       /* Up to three projects, from the Okabe-Ito palette (distinct with colour
          blindness): vermillion, blue, bluish green. Bars ≥ 3:1, names ≥ 4.5:1. */
       --maywater-plan: #a33f00;
@@ -396,6 +390,7 @@
         --maywater-shade: #232323;
         --maywater-accent: #d46a6a;
         --maywater-range: rgb(212 106 106 / 0.15);
+        --maywater-week: rgb(255 255 255 / 0.06);
         --maywater-plan: #f09a5e;
         --maywater-plan-bar: #e8803a;
         --maywater-plan-2: #6bbcec;
@@ -497,28 +492,44 @@
       padding: 0;
       background: var(--maywater-bg);
     }
-    /* Little ink: no box, no column divider and no week numbers; one hairline
-       above each week (Mondays). Every row reserves the line, so all rows are
-       the same height and line up across months. */
+    /* Little ink: no box, no column divider and no lines between days; weeks
+       are marked by the faint week numbers. All rows are the same height, so
+       they line up across months. */
     ol > li {
       position: relative;
       display: flex;
       align-items: stretch;
       min-height: 1.6em;
       line-height: 1.6em;
-      border-top: 1px solid transparent;
       /* Keep text clear of the plan lanes along the right edge. */
       padding-right: calc(var(--plan-lanes, 0) * 0.75em);
     }
-    ol > li[data-week-start]::before {
-      content: '';
+    /* Week numbers: one large, very faint number per week, centred over that
+       week's rows and across the column, under the rows (so hidden on grey days
+       off); it never takes the pointer. Partial weeks get a smaller number. */
+    .days { position: relative; }
+    /* Under the rows: the grey of days off covers them, so they show on workdays only. */
+    .weeks { position: absolute; inset: 0; pointer-events: none; z-index: 0; }
+    .days > ol { position: relative; z-index: 1; background: transparent; }
+    .week-mark {
       position: absolute;
-      left: 0;
+      left: 3.8em; /* clear of the date column (.label: 3.2em + padding) */
       right: 0;
-      top: -1px;
-      height: 1px;
-      z-index: 1; /* under the plan bars */
-      background: var(--maywater-line);
+      top: calc(var(--from) / var(--rows) * 100%);
+      height: calc(var(--count) / var(--rows) * 100%);
+      container-type: size;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    /* The number is an SVG stretched to its box: nearly the week's full height,
+       at most 0.6 × that height per digit wide, and 1em clear of each side. */
+    .week-mark svg {
+      height: 88cqh;
+      width: min(calc(100cqw - 2em), calc(var(--digits) * 0.6 * 88cqh));
+      fill: var(--maywater-week);
+      overflow: visible;
     }
     .label {
       display: flex;
@@ -545,6 +556,8 @@
     .partial .label { background: var(--maywater-shade); }
     /* NON-WORKING: the whole row is shaded. */
     .off { background: var(--maywater-shade); }
+    /* Close the hairline seam a PDF viewer may draw between two grey rows. */
+    .off:has(+ .off) { box-shadow: 0 1px 0 var(--maywater-shade); }
     .today .label { box-shadow: inset 0.25em 0 0 var(--maywater-accent); font-weight: bold; }
 
     /* Source tooltip on shaded dates */
@@ -585,11 +598,11 @@
     }
     .bar {
       position: absolute;
-      top: -1px; /* fill the row's top line, so the bar is unbroken */
+      top: 0;
       bottom: 0;
       right: calc(var(--lane) * 0.75em);
       width: 0.75em;
-      z-index: 2; /* the top layer, above the week lines */
+      z-index: 2; /* the top layer, above the rows */
     }
     .bar::before {
       content: '';
@@ -673,6 +686,7 @@
        and lining up across months. Page size is set by the component (@page). */
     @media print {
       nav, .tip, .range-tip, .plan, .plan-name { display: none !important; }
+      li[data-milestone] .wd, li[data-milestone] .num { color: var(--maywater-faint); } /* the plan is not printed */
       li.in-range, li.in-range.partial .label { background-image: none; }
       :host {
         --maywater-text: #000;
@@ -682,6 +696,7 @@
         --maywater-line: #c4c4c4;
         --maywater-faint: #6e6e6e;
         --maywater-accent: #9e1b1b;
+        --maywater-week: rgb(0 0 0 / 0.04); /* paper shows it stronger than a screen */
         print-color-adjust: exact;
         -webkit-print-color-adjust: exact;
       }
@@ -700,7 +715,7 @@
         line-height: 7mm;
       }
       ol > li {
-        box-sizing: border-box; /* row borders count inside the row height */
+        box-sizing: border-box;
         min-height: 0;
         padding-right: 0; /* the plan is not printed */
         /* printable height (set from paper size) minus heading and footer, 31 rows */
@@ -709,6 +724,7 @@
         font-size: clamp(6pt, 5cqi, 12pt);
       }
       .label, .note { display: flex; align-items: center; }
+      .weeks { font-size: clamp(6pt, 5cqi, 12pt); } /* as the rows, so the week numbers clear the dates */
       .note { line-height: 1; }
       .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.3; }
       .today .label { box-shadow: none; font-weight: inherit; }
@@ -753,7 +769,10 @@
   monthTemplate.innerHTML = `
     <section part="month">
       <h2></h2>
-      <ol></ol>
+      <div class="days">
+        <ol></ol>
+        <div class="weeks" aria-hidden="true"></div>
+      </div>
       <p class="summary"></p>
     </section>
   `;
@@ -775,16 +794,6 @@
       <button type="button" class="remove" data-action="remove">✕</button>
     </li>
   `;
-
-  function readFileText(file) {
-    if (file.text) return file.text();
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result);
-      reader.onerror = () => reject(reader.error);
-      reader.readAsText(file);
-    });
-  }
 
   function newId() {
     return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -818,12 +827,36 @@
     return mark;
   }
 
+  /**
+   * A week number as SVG text that stretches to fill its box: the viewBox is the
+   * digits' own box (cap height × width), drawn with preserveAspectRatio="none".
+   */
+  function weekNumber(week) {
+    const digits = String(week);
+    const DIGIT = 70; // advance per digit, in a 100-unit font
+    const CAP = 73; // Verdana's cap height, in a 100-unit font
+    const svg = document.createElementNS(SVG, 'svg');
+    svg.setAttribute('viewBox', `0 -${CAP} ${digits.length * DIGIT} ${CAP}`);
+    svg.setAttribute('preserveAspectRatio', 'none');
+    svg.style.setProperty('--digits', digits.length);
+    const text = document.createElementNS(SVG, 'text');
+    text.setAttribute('x', '0');
+    text.setAttribute('y', '0');
+    text.setAttribute('font-size', '100');
+    text.setAttribute('font-weight', 'bold');
+    text.setAttribute('textLength', digits.length * DIGIT);
+    text.setAttribute('lengthAdjust', 'spacingAndGlyphs');
+    text.textContent = digits;
+    svg.appendChild(text);
+    return svg;
+  }
+
   function capitalize(text) {
     return text.charAt(0).toLocaleUpperCase() + text.slice(1);
   }
 
   class MaywaterView extends HTMLElement {
-    static observedAttributes = ['datetime', 'months', 'lang', 'id', 'paper'];
+    static observedAttributes = ['datetime', 'months', 'id'];
 
     #start = null;
     #autoCount = 1;
@@ -1008,7 +1041,7 @@
           }
           file = await record.handle.getFile();
         }
-        record.calendar = parseCalendar(await readFileText(file));
+        record.calendar = parseCalendar(await file.text());
         record.status = record.calendar.events.length ? 'ok' : 'empty';
       } catch {
         record.calendar = null;
@@ -1073,8 +1106,8 @@
     #commit() {
       const saved = this.#records.filter((r) => r.handle).map((r) => ({ id: r.id, handle: r.handle, visible: r.visible }));
       const failed = () => {
-        this.#message = this.#strings.saveError;
-        this.#renderMenu(this.#strings);
+        this.#message = strings.saveError;
+        this.#renderMenu(strings);
       };
       this.#message = '';
       try {
@@ -1087,7 +1120,6 @@
 
     #changed() {
       this.#reindex();
-      this.dispatchEvent(new CustomEvent('maywater-calendars-change', { detail: { calendars: this.calendars }, bubbles: true, composed: true }));
     }
 
     #reindex() {
@@ -1112,14 +1144,6 @@
 
     // --- Navigation ----------------------------------------------------------
 
-    get #language() {
-      return this.closest('[lang]')?.getAttribute('lang') || 'da';
-    }
-
-    get #strings() {
-      return strings[this.#language.slice(0, 2)] || strings.en;
-    }
-
     get monthCount() {
       const value = this.getAttribute('months');
       if (value && value !== 'auto') return Math.min(MAX_MONTHS, Math.max(1, parseInt(value, 10) || 1));
@@ -1143,8 +1167,6 @@
     #navigate(date) {
       this.#start = date;
       this.render();
-      const datetime = toKey(date).slice(0, 7);
-      this.dispatchEvent(new CustomEvent('maywater-navigate', { detail: { datetime }, bubbles: true, composed: true }));
     }
 
     #updateAutoCount() {
@@ -1162,8 +1184,8 @@
     // --- Rendering -----------------------------------------------------------
 
     render() {
-      const lang = this.#language;
-      const t = this.#strings;
+      const lang = LANG;
+      const t = strings;
       const [previous, today, next, burger] = this.shadowRoot.querySelectorAll('nav > button');
       burger.setAttribute('aria-label', t.menu);
       burger.title = t.menu;
@@ -1177,7 +1199,7 @@
       this.#updatePrintLayout();
 
       const start = this.start;
-      const plan = this.#visiblePlan(start, this.monthCount, lang, t);
+      const plan = this.#visiblePlan(start, this.monthCount, lang);
       const fragment = document.createDocumentFragment();
       for (let i = 0; i < this.monthCount; i++) {
         fragment.appendChild(this.#renderMonth(start.getFullYear(), start.getMonth() + i, lang, t, plan));
@@ -1243,7 +1265,7 @@
         li.classList.toggle('in-range', key >= first && key <= last);
       }
 
-      const t = this.#strings;
+      const t = strings;
       const tip = this.shadowRoot.querySelector('.range-tip');
       const hasData = [...this.#days.values()].some((entry) => entry.kind);
       const count = workingDaysBetween(fromKey(first), fromKey(last), this.#days);
@@ -1253,7 +1275,7 @@
       const lastDate = fromKey(last);
       const options = { day: 'numeric', month: 'short' };
       if (firstDate.getFullYear() !== lastDate.getFullYear()) options.year = 'numeric';
-      const format = new Intl.DateTimeFormat(this.#language, options);
+      const format = new Intl.DateTimeFormat(LANG, options);
       tip.querySelector('.src').textContent = first === last ? format.format(firstDate) : `${format.format(firstDate)} – ${format.format(lastDate)}`;
       tip.hidden = false;
     }
@@ -1275,15 +1297,17 @@
     /** Print layout for the months shown: columns per page and the page's @page size. */
     get printLayout() {
       const count = this.monthCount;
-      const orientation = count <= 3 ? 'portrait' : 'landscape';
-      const columns = Math.min(count, orientation === 'portrait' ? 3 : 6);
-      const paper = PAPERS[(this.getAttribute('paper') || 'A4').toUpperCase()] ? (this.getAttribute('paper') || 'A4').toUpperCase() : 'A4';
-      return { paper, orientation, columns };
+      // 1–2 months: one portrait page. 3–6: one landscape page. More: landscape pages of 6.
+      // The column count depends only on the orientation (2 or 6), so every month has
+      // the same width on every page: 1 month uses half a portrait page, 3 half a landscape one.
+      const orientation = count <= 2 ? 'portrait' : 'landscape';
+      const columns = orientation === 'portrait' ? 2 : 6;
+      return { orientation, columns };
     }
 
     #updatePrintLayout() {
-      const { paper, orientation, columns } = this.printLayout;
-      const [short, long] = PAPERS[paper];
+      const { orientation, columns } = this.printLayout;
+      const [short, long] = A4;
       const size = orientation === 'portrait' ? `${short} ${long}` : `${long} ${short}`;
       // Maywater is the only content on the page, so it owns the page size.
       let page = document.getElementById('maywater-view-page');
@@ -1340,7 +1364,7 @@
      * of lanes (project 1 at the right edge, then 2, then 3), assigned over the
      * whole range shown so an activity keeps its lane from one month to the next.
      */
-    #visiblePlan(start, monthCount, lang, t) {
+    #visiblePlan(start, monthCount, lang) {
       const first = start;
       const last = new Date(start.getFullYear(), start.getMonth() + monthCount, 0);
       const format = new Intl.DateTimeFormat(lang, { day: 'numeric', month: 'short', year: 'numeric' });
@@ -1409,10 +1433,8 @@
         li.dataset.date = key;
         if (info?.kind === 'NON-WORKING') li.classList.add('off');
         if (info?.kind === 'PARTIAL-NON-WORKING') li.classList.add('partial');
-        if (info?.kind === 'OBSERVANCE') li.classList.add('observance');
         // Names: only events that carry a kind are drawn for now.
         const named = items.filter((item) => item.kind && item.name);
-        if (named.length) li.classList.add('named');
         if (key === todayKey) {
           li.classList.add('today');
           li.setAttribute('aria-current', 'date');
@@ -1458,9 +1480,31 @@
 
         li.querySelector('slot').name = key;
 
-        if (date.getDay() === 1) li.dataset.weekStart = ''; // hairline above each week
 
         list.appendChild(li);
+      }
+
+      // One faint week number per week (or part of a week) in this month, over its
+      // Monday–Saturday rows so Sundays stay free; a part-week that is only a
+      // Sunday uses that day.
+      const weeks = section.querySelector('.weeks');
+      weeks.style.setProperty('--rows', lastDay);
+      for (let day = 1; day <= lastDay;) {
+        const date = new Date(year, month, day);
+        const count = Math.min(lastDay - day + 1, 8 - (date.getDay() || 7)); // to Sunday or month end
+        let from = day;
+        let to = day + count - 1;
+        const inner = (d) => new Date(year, month, d).getDay() !== 0; // not Sunday
+        while (from <= to && !inner(from)) from++;
+        while (to >= from && !inner(to)) to--;
+        if (from > to) [from, to] = [day, day + count - 1];
+        const mark = document.createElement('div');
+        mark.className = 'week-mark';
+        mark.style.setProperty('--from', from - 1);
+        mark.style.setProperty('--count', to - from + 1);
+        mark.appendChild(weekNumber(isoWeek(date)));
+        weeks.appendChild(mark);
+        day += count;
       }
 
       const summary = section.querySelector('.summary');
