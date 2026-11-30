@@ -97,7 +97,7 @@ Maywater is meant to be the only component on the page, so it owns the page's pr
 - The months shown on screen are printed side by side, one column each. Day rows fill the page height and line up across months; each month keeps its work-day footer.
 - 1–3 months print portrait, 4–6 landscape; more than 6 continue on further pages, 6 per page.
 - The component writes a single `@page` rule (paper size from `paper`, 10 mm margins) into the document head, and sizes rows from that paper height.
-- Text scales with the column width. Navigation, menu, tooltips and the today marker are left out; grey shading and red day numbers print.
+- Text scales with the column width. Navigation, menu, tooltips and the today marker are left out; grey shading prints.
 - While printing, the automatic month count is frozen, so the narrower paper does not change which months print.
 - "Udskriv…" in the ☰ menu opens the print dialog.
 
@@ -106,7 +106,7 @@ Standard iCalendar. Each `VEVENT` covers one day or a range (`DTSTART` / `DTEND`
 
 | `CATEGORIES` | Shown as | Work day? |
 |---|---|---|
-| `NON-WORKING` | Whole row grey; red day number if named | No |
+| `NON-WORKING` | Whole row grey | No |
 | `PARTIAL-NON-WORKING` | Day label grey (traditional Saturday) | No |
 | `OBSERVANCE` | Name only | Yes |
 

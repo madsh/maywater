@@ -463,9 +463,8 @@
 
     /* PARTIAL-NON-WORKING: only the day label is shaded. */
     .partial .label { background: var(--maywater-shade); }
-    /* NON-WORKING: the whole row is shaded; named ones get a red day number. */
+    /* NON-WORKING: the whole row is shaded. */
     .off { background: var(--maywater-shade); }
-    .off.named .num { color: var(--maywater-accent); }
     .today .label { box-shadow: inset 0.25em 0 0 var(--maywater-accent); font-weight: bold; }
 
     /* Source tooltip on shaded dates */

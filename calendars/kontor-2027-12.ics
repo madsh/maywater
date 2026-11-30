@@ -4,7 +4,7 @@ PRODID:-//Maywater//Kontoret//DA
 CALSCALE:GREGORIAN
 X-WR-CALNAME:Kontoret
 BEGIN:VEVENT
-UID:kontor-20271217-julefrokost@maywater
+UID:kontor-20271219-julefrokost@maywater
 DTSTAMP:20261129T000000Z
 DTSTART;VALUE=DATE:20271219
 SUMMARY:Julefrokost

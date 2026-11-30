@@ -6,7 +6,7 @@ Maywater is inspired by the paper calendars from [Mayland](https://www.mayland.d
 
 [![Three months in Maywater: weekends and holidays shaded, week numbers on Mondays, holiday names and a work-day count under each month](docs/screenshot.png)](https://madsh.github.io/maywater/)
 
-**[Try it in your browser →](https://madsh.github.io/maywater/)** Load a calendar from the ☰ menu. You can download the example files from [`calendars/`](calendars/).
+**[Try it in your browser →](https://madsh.github.io/maywater/)** It opens with the Danish 2027–2036 calendar loaded. Add more from the ☰ menu; there are example files in [`calendars/`](calendars/).
 
 - **Offline.** Open `index.html` from Finder or Explorer. No server, no build step, no install.
 - **Your days, your files.** Which days are grey comes from ordinary `.ics` calendar files — a national one, your workplace's, your team's. Nothing is built in, not even weekends.
@@ -28,7 +28,6 @@ Maywater remembers which files you opened. After a browser restart Chrome may as
 |---|---|
 | Whole row grey | Day off (Sundays, holidays) |
 | Only the day label grey | Partial day off (traditional Saturday, half days) |
-| Red day number | A named day off, such as Juledag |
 | Bold number on the right | ISO week number, on Mondays |
 | Name next to the date | Holiday or observance, e.g. Luciadag |
 | Count under each month | Work days in that month (and how many are left, in the current month) |
@@ -50,9 +49,9 @@ BEGIN:VCALENDAR
 VERSION:2.0
 X-WR-CALNAME:Kontoret
 BEGIN:VEVENT
-UID:kontor-20271217@example
+UID:kontor-20271219@example
 DTSTAMP:20261129T000000Z
-DTSTART;VALUE=DATE:20271217
+DTSTART;VALUE=DATE:20271219
 SUMMARY:Julefrokost
 CATEGORIES:PARTIAL-NON-WORKING
 END:VEVENT
@@ -72,7 +71,7 @@ The ☰ menu lets you show or hide each calendar, remove it, or see its file nam
 Choose **Udskriv…** in the ☰ menu (or the browser's own Print). The months currently shown are printed side by side, with day rows filling the page and lining up across months:
 
 - 1–3 months print on A4 portrait, 4–6 on A4 landscape, and more continue 6 per page.
-- Navigation and menus are left out; grey shading and red holiday numbers are kept.
+- Navigation and menus are left out; grey shading is kept.
 - Pick **Save as PDF** in the print dialog for a PDF.
 
 ## Using it in your own page
