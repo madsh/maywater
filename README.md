@@ -6,7 +6,7 @@ Maywater is inspired by the paper calendars from [Mayland](https://www.mayland.d
 
 [![Three months in Maywater: weekends and holidays shaded, week numbers on Mondays, holiday names and a work-day count under each month](docs/screenshot.png)](https://madsh.github.io/maywater/)
 
-**[Try it in your browser →](https://madsh.github.io/maywater/)** It opens with the Danish 2027–2036 calendar loaded. Add more from the ☰ menu; there are example files in [`calendars/`](calendars/).
+**[Try it in your browser →](https://madsh.github.io/maywater/)** It opens with the Danish 2027–2036 calendar and an example project plan loaded. Add more from the ☰ menu; there are example files in [`calendars/`](calendars/).
 
 - **Offline.** Open `index.html` from Finder or Explorer. No server, no build step, no install.
 - **Your days, your files.** Which days are grey comes from ordinary `.ics` calendar files — a national one, your workplace's, your team's. Nothing is built in, not even weekends.
@@ -17,7 +17,7 @@ Maywater is inspired by the paper calendars from [Mayland](https://www.mayland.d
 
 1. Open `index.html` in Chrome or Edge.
 2. Click ☰ (top right) → **Åbn .ics-fil…** and pick `calendars/dk-2027-2036.ics`, the Danish calendar for 2027–2036.
-3. Optionally add `calendars/kontor-2027-12.ics`, a small example "office" calendar.
+3. Optionally add `calendars/kontor-2027-12.ics`, a small example "office" calendar, and `calendars/projekt-2028.ics`, an example project plan.
 4. Use ‹ and › to move between months, and **I dag** to return to today.
 
 Maywater remembers which files you opened. After a browser restart Chrome may ask once for permission to read them again — click **Giv adgang til filerne** in the ☰ menu.
@@ -64,7 +64,27 @@ END:VCALENDAR
 - A range uses `DTEND` (the end date is not included). Timed events count on the days they touch.
 - Several calendars can be shown at once — for example a national calendar plus a team calendar. All shading is the same grey; where calendars disagree, the strictest category wins.
 - Recurring events (`RRULE`) are ignored on purpose: blocking many days should take the effort of listing each one.
-- Events without one of the three categories (meetings, seminars) are read but not drawn yet.
+- Events without one of the three categories are a project plan; see below.
+
+### Project plans
+
+An all-day event without `CATEGORIES` is part of a project plan:
+
+- If it covers **two or more dates**, it's an **activity**, drawn as a bar down its days at the right of the month, with its name on the first day. Overlapping activities get their own lanes. Hover over a bar to see its name and dates.
+- If it's on a **single date**, it's a **milestone**, shown as **◆ Name** on that day.
+- Timed events (meetings) are not part of the plan and are not drawn.
+
+The plan doesn't change the work-day counts, and it's left out when printing. Any planning tool that can export an `.ics` file works; [`calendars/projekt-2028.ics`](calendars/projekt-2028.ics) is an example plan:
+
+```
+BEGIN:VEVENT
+UID:projekt-20280104-design@maywater
+DTSTAMP:20261130T000000Z
+DTSTART;VALUE=DATE:20280104
+DTEND;VALUE=DATE:20280129
+SUMMARY:Design
+END:VEVENT
+```
 
 The ☰ menu lets you show or hide each calendar, remove it, or see its file name by hovering. A calendar is labelled **tom** if it has no usable events, **mangler** if the file has moved, and **kræver adgang** while waiting for permission.
 
@@ -101,7 +121,7 @@ Any element inside with `slot="YYYY-MM-DD"` is shown as a note on that day:
 </maywater-view>
 ```
 
-Colours can be changed with the CSS custom properties `--maywater-text`, `--maywater-muted`, `--maywater-bg`, `--maywater-line`, `--maywater-shade`, `--maywater-accent` and `--maywater-range` (the tint of a dragged range). The full API and design notes are in [docs/architecturedefinition.md](docs/architecturedefinition.md).
+Colours can be changed with the CSS custom properties `--maywater-text`, `--maywater-muted`, `--maywater-bg`, `--maywater-line`, `--maywater-shade`, `--maywater-accent`, `--maywater-range` (the tint of a dragged range) and `--maywater-plan` (plan bars and milestones). The full API and design notes are in [docs/architecturedefinition.md](docs/architecturedefinition.md).
 
 ## Browser support
 

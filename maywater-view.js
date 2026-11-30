@@ -38,6 +38,9 @@
 //   CATEGORIES:PARTIAL-NON-WORKING  day label shaded grey, not a work day
 //   CATEGORIES:OBSERVANCE           name shown, still a work day
 //   SUMMARY                         optional name
+//   No category, all-day            project plan: two or more dates → activity
+//                                   (a bar in a lane), one date → milestone (◆ name).
+//                                   Timed events without a category are not drawn.
 //   Several calendars can be shown at once; the strictest category wins.
 //   Hovering or focusing a shaded date shows which calendar(s) shaded it.
 //   Dragging from one date number to another shows the work days in between
@@ -139,7 +142,7 @@
       ? null
       : `${String(start.at.getHours()).padStart(2, '0')}:${String(start.at.getMinutes()).padStart(2, '0')}`;
 
-    return { start: start.day, end: last, time, kind, name: unescapeText(props.SUMMARY || '').trim() };
+    return { start: start.day, end: last, time, allDay: start.allDay, kind, name: unescapeText(props.SUMMARY || '').trim() };
   }
 
   /** iCalendar text → { name, events: [{ start, end, time, kind, name }] }. */
@@ -254,9 +257,42 @@
     return count;
   }
 
+  /**
+   * The project plan in calendars ({ name, events }): every all-day event without
+   * a category. Spanning two or more dates → activity; one date → milestone.
+   * Timed events are not part of the plan.
+   */
+  function planItems(calendars) {
+    const activities = [];
+    const milestones = [];
+    for (const calendar of calendars) {
+      for (const event of calendar.events) {
+        if (event.kind || !event.allDay) continue;
+        const item = { start: event.start, end: event.end, name: event.name, calendar: calendar.name || '' };
+        (event.end > event.start ? activities : milestones).push(item);
+      }
+    }
+    return { activities, milestones };
+  }
+
+  /** Give each activity the lowest lane that is free on all its days. Returns { lanes, activities: [{ …, lane }] }. */
+  function assignLanes(activities) {
+    const sorted = activities
+      .map((activity) => ({ ...activity }))
+      .sort((a, b) => a.start - b.start || b.end - a.end);
+    const laneEnds = [];
+    for (const activity of sorted) {
+      let lane = laneEnds.findIndex((end) => end < activity.start);
+      if (lane < 0) lane = laneEnds.length;
+      laneEnds[lane] = activity.end;
+      activity.lane = lane;
+    }
+    return { lanes: laneEnds.length, activities: sorted };
+  }
+
   globalThis.Maywater = {
     KINDS, toKey, fromKey, parseMonth, addDays, isoWeek, parseCalendar, indexDays, parseDays, isWorkingDay, workingDays,
-    workingDaysBetween,
+    workingDaysBetween, planItems, assignLanes,
   };
 
   if (typeof customElements === 'undefined') return; // e.g. Node: data functions only
@@ -341,6 +377,7 @@
       --maywater-shade: #cfcfcf;
       --maywater-accent: #b32222;
       --maywater-range: rgb(47 111 219 / 0.18);
+      --maywater-plan: #4a6a8f;
       display: block;
       font-family: Verdana, Geneva, sans-serif;
       color: var(--maywater-text);
@@ -354,6 +391,7 @@
         --maywater-shade: #3a3a3a;
         --maywater-accent: #ff6b6b;
         --maywater-range: rgb(120 160 255 / 0.25);
+        --maywater-plan: #8fb0d8;
       }
     }
     :host([hidden]) { display: none; }
@@ -478,7 +516,9 @@
     .note ::slotted(*) { color: var(--maywater-muted); margin-left: 0.4em; }
     .week {
       flex: none;
+      width: 1.4em; /* the same on every row, so plan lanes line up */
       padding: 0 0.4em;
+      text-align: right;
       font-weight: bold;
     }
 
@@ -515,6 +555,35 @@
     .tip ul { margin: 0; padding: 0 0 0 1em; }
     .tip .src { color: var(--maywater-muted); }
 
+    /* Project plan: one lane per overlapping activity, between the note and the
+       week number. A bar runs down an activity's days with rounded ends. */
+    .plan {
+      position: relative;
+      flex: none;
+      width: calc(var(--plan-lanes, 0) * 0.6em);
+    }
+    .bar {
+      position: absolute;
+      top: 0;
+      bottom: -1px; /* over the row border, so the bar is unbroken */
+      left: calc(var(--lane) * 0.6em);
+      width: 0.6em;
+      z-index: 1;
+    }
+    .bar::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 0.15em;
+      width: 0.3em;
+      background: var(--maywater-plan);
+    }
+    .bar.first::before { top: 0.3em; border-top-left-radius: 0.15em; border-top-right-radius: 0.15em; }
+    .bar.last { bottom: 0; }
+    .bar.last::before { bottom: 0.3em; border-bottom-left-radius: 0.15em; border-bottom-right-radius: 0.15em; }
+    .milestone { color: var(--maywater-plan); }
+
     /* Drag from one date number to another: the range is tinted (not grey, which
        means a day off) and a tooltip at the cursor counts its work days. */
     .num { cursor: crosshair; user-select: none; -webkit-user-select: none; touch-action: none; }
@@ -550,7 +619,7 @@
     /* Print: the months shown side by side, day rows filling the page height
        and lining up across months. Page size is set by the component (@page). */
     @media print {
-      nav, .tip, .range-tip { display: none !important; }
+      nav, .tip, .range-tip, .plan, .plan-name { display: none !important; }
       li.in-range, li.in-range.partial .label { background-image: none; }
       :host {
         --maywater-text: #000;
@@ -639,6 +708,7 @@
     <li part="day">
       <span class="label"><abbr class="wd"></abbr><time class="num"></time></span>
       <span class="note"><span class="name"></span><slot></slot></span>
+      <span class="plan"></span>
       <span class="week"></span>
     </li>
   `;
@@ -685,6 +755,7 @@
     // handle: FileSystemFileHandle (remembered) — or file: File (this session only)
     #records = [];
     #days = new Map();
+    #plan = { activities: [], milestones: [] };
     #message = '';
     #ready = Promise.resolve();
     #onDocumentClick = (event) => {
@@ -944,6 +1015,7 @@
         .filter((r) => r.visible && r.calendar)
         .map((r) => ({ ...r.calendar, name: r.calendar.name || r.fileName }));
       this.#days = indexDays(shown);
+      this.#plan = planItems(shown);
       this.render();
     }
 
@@ -1019,11 +1091,14 @@
       this.#updatePrintLayout();
 
       const start = this.start;
+      const plan = this.#visiblePlan(start, this.monthCount, lang);
       const fragment = document.createDocumentFragment();
       for (let i = 0; i < this.monthCount; i++) {
-        fragment.appendChild(this.#renderMonth(start.getFullYear(), start.getMonth() + i, lang, t));
+        fragment.appendChild(this.#renderMonth(start.getFullYear(), start.getMonth() + i, lang, t, plan));
       }
-      this.shadowRoot.querySelector('.months').replaceChildren(fragment);
+      const months = this.shadowRoot.querySelector('.months');
+      months.style.setProperty('--plan-lanes', plan.lanes);
+      months.replaceChildren(fragment);
       if (this.#range) this.#paintRange(); // e.g. calendars re-read mid-drag
     }
 
@@ -1167,7 +1242,43 @@
       panel.querySelector('.cals').replaceChildren(...rows);
     }
 
-    #renderMonth(year, monthIndex, lang, t) {
+    /**
+     * The plan items in the months shown, by day: lanes are assigned over the whole
+     * range shown, so an activity keeps its lane from one month column to the next.
+     */
+    #visiblePlan(start, monthCount, lang) {
+      const first = start;
+      const last = new Date(start.getFullYear(), start.getMonth() + monthCount, 0);
+      const shown = this.#plan.activities.filter((a) => a.end >= first && a.start <= last);
+      const { lanes, activities } = assignLanes(shown);
+      const format = new Intl.DateTimeFormat(lang, { day: 'numeric', month: 'short', year: 'numeric' });
+
+      const bars = new Map(); // YYYY-MM-DD → [{ lane, first, last, title }]
+      const names = new Map(); // YYYY-MM-DD → [text]
+      const addName = (key, text) => names.set(key, [...(names.get(key) || []), text]);
+      for (const activity of activities) {
+        const title = `${activity.name ? `${activity.name} · ` : ''}${format.format(activity.start)} – ${format.format(activity.end)}`;
+        const from = activity.start < first ? first : activity.start;
+        const to = activity.end > last ? last : activity.end;
+        for (let date = from; date <= to; date = addDays(date, 1)) {
+          const key = toKey(date);
+          bars.set(key, [...(bars.get(key) || []), {
+            lane: activity.lane,
+            first: date.getTime() === activity.start.getTime(),
+            last: date.getTime() === activity.end.getTime(),
+            title,
+          }]);
+        }
+        if (activity.name && activity.start >= first) addName(toKey(activity.start), { text: activity.name });
+      }
+      for (const milestone of this.#plan.milestones) {
+        if (milestone.start < first || milestone.start > last) continue;
+        addName(toKey(milestone.start), { text: `◆ ${milestone.name}`.trim(), milestone: true });
+      }
+      return { lanes, bars, names };
+    }
+
+    #renderMonth(year, monthIndex, lang, t, plan) {
       const first = new Date(year, monthIndex, 1);
       year = first.getFullYear();
       const month = first.getMonth();
@@ -1217,8 +1328,26 @@
         num.dateTime = key;
 
         const names = [...new Set(named.map((item) => item.name))].join(' · ');
-        li.querySelector('.name').textContent = names;
-        if (names) li.querySelector('.note').title = names;
+        const nameElement = li.querySelector('.name');
+        nameElement.textContent = names;
+        for (const { text, milestone } of plan.names.get(key) || []) {
+          const span = document.createElement('span');
+          span.className = milestone ? 'plan-name milestone' : 'plan-name';
+          span.textContent = nameElement.textContent ? ` · ${text}` : text;
+          nameElement.appendChild(span);
+        }
+        if (nameElement.textContent) li.querySelector('.note').title = nameElement.textContent;
+
+        const lanes = li.querySelector('.plan');
+        for (const bar of plan.bars.get(key) || []) {
+          const element = document.createElement('span');
+          element.className = 'bar';
+          element.classList.toggle('first', bar.first);
+          element.classList.toggle('last', bar.last);
+          element.style.setProperty('--lane', bar.lane);
+          element.title = bar.title;
+          lanes.appendChild(element);
+        }
 
         const shading = items.filter((item) => t.kinds[item.kind]);
         if (shading.length) this.#addSourceTip(li, key, wd.title, shading, t);

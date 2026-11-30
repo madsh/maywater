@@ -1,0 +1,107 @@
+// Project plan: uncategorised all-day events. Two or more dates → activity (a bar), one date → milestone (◆).
+import { test, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { setupDom, mount, row, readCalendar, fakeHandle } from './dom.js';
+
+const DK = 'dk-2027-12.ics';
+const PLAN = 'projekt-2028.ics';
+
+before(setupDom);
+
+function ics(...events) {
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'X-WR-CALNAME:Plan',
+    ...events.flatMap((lines) => ['BEGIN:VEVENT', ...lines, 'END:VEVENT']), 'END:VCALENDAR'].join('\r\n');
+}
+
+const names = (items) => Array.from(items, (item) => item.name); // a Node array, not a jsdom-realm one
+const bars = (view, date) => [...row(view, date).querySelectorAll('.bar')].map((bar) => ({
+  lane: Number(bar.style.getPropertyValue('--lane')),
+  first: bar.classList.contains('first'),
+  last: bar.classList.contains('last'),
+}));
+const nameOf = (view, date) => row(view, date).querySelector('.name').textContent;
+
+test('planItems: ranges are activities, single all-day dates milestones; timed and categorised events are not plan items', () => {
+  const { parseCalendar, planItems } = window.Maywater;
+  const calendar = parseCalendar(ics(
+    ['DTSTART;VALUE=DATE:20280103', 'DTEND;VALUE=DATE:20280108', 'SUMMARY:Analyse'],
+    ['DTSTART;VALUE=DATE:20280110', 'DTEND;VALUE=DATE:20280111', 'SUMMARY:Go/no-go'],   // DTEND exclusive: one date
+    ['DTSTART;VALUE=DATE:20280112', 'SUMMARY:Review'],
+    ['DTSTART:20280113T090000', 'DTEND:20280113T093000', 'SUMMARY:Standup'],            // timed
+    ['DTSTART:20280114T090000', 'DTEND:20280116T170000', 'SUMMARY:Seminar'],            // timed, several days
+    ['DTSTART;VALUE=DATE:20280101', 'SUMMARY:Nytårsdag', 'CATEGORIES:NON-WORKING'],
+  ));
+  const { activities, milestones } = planItems([calendar]);
+  assert.deepEqual(names(activities), ['Analyse']);
+  assert.equal(activities[0].end.getDate(), 7);
+  assert.deepEqual(names(milestones), ['Go/no-go', 'Review']);
+  assert.equal(milestones[0].calendar, 'Plan');
+});
+
+test('assignLanes puts overlapping activities in separate lanes and reuses free ones', () => {
+  const { assignLanes } = window.Maywater;
+  const d = (day) => new window.Date(2028, 0, day);
+  const { lanes, activities } = assignLanes([
+    { name: 'C', start: d(10), end: d(20) },
+    { name: 'A', start: d(1), end: d(9) },
+    { name: 'B', start: d(5), end: d(12) },
+    { name: 'D', start: d(13), end: d(15) },
+  ]);
+  const lane = Object.fromEntries(activities.map((a) => [a.name, a.lane]));
+  assert.deepEqual(lane, { A: 0, B: 1, C: 0, D: 1 });
+  assert.equal(lanes, 2);
+});
+
+test('activities are bars with rounded ends, milestones a ◆ with their name', async () => {
+  const view = await mount({ datetime: '2027-12' }, { calendars: [DK, PLAN] });
+  assert.deepEqual(bars(view, '2027-12-01'), [{ lane: 0, first: true, last: false }]);
+  assert.deepEqual(bars(view, '2027-12-10'), [{ lane: 0, first: false, last: false }]);
+  assert.deepEqual(bars(view, '2027-12-17'), [{ lane: 0, first: false, last: true }]);
+  assert.deepEqual(bars(view, '2027-12-18'), []);
+  assert.equal(nameOf(view, '2027-12-01'), 'Forundersøgelse');
+  assert.equal(nameOf(view, '2027-12-02'), '');
+  assert.equal(nameOf(view, '2027-12-21'), '◆ Beslutning');
+  assert.ok(row(view, '2027-12-21').querySelector('.milestone'));
+  assert.match(row(view, '2027-12-05').querySelector('.bar').title, /^Forundersøgelse · 1\. dec\. 2027 – 17\. dec\. 2027$/);
+  view.remove();
+});
+
+test('plan names sit next to holiday names', async () => {
+  const plan = fakeHandle('plan.ics', ics(['DTSTART;VALUE=DATE:20271224', 'SUMMARY:Deadline']));
+  const view = await mount({ datetime: '2027-12' }, { calendars: [DK, plan] });
+  assert.equal(nameOf(view, '2027-12-24'), 'Juleaften · ◆ Deadline');
+  view.remove();
+});
+
+test('lanes are shared across the months shown, and bars continue between months', async () => {
+  const view = await mount({ datetime: '2028-01', months: '2' }, { calendars: [PLAN] });
+  assert.equal(view.shadowRoot.querySelector('.months').style.getPropertyValue('--plan-lanes'), '2');
+  assert.deepEqual(bars(view, '2028-01-17'), [{ lane: 0, first: false, last: false }, { lane: 1, first: true, last: false }]);
+  assert.deepEqual(bars(view, '2028-01-31'), [{ lane: 1, first: false, last: false }]);
+  assert.deepEqual(bars(view, '2028-02-01'), [{ lane: 1, first: false, last: false }]);
+  assert.equal(nameOf(view, '2028-02-11'), '◆ Demo');
+  view.remove();
+});
+
+test('an activity that began before the months shown has a bar but no name', async () => {
+  const view = await mount({ datetime: '2028-02' }, { calendars: [PLAN] });
+  assert.deepEqual(bars(view, '2028-02-01'), [{ lane: 0, first: false, last: false }]);
+  assert.equal(nameOf(view, '2028-02-01'), '');
+  assert.match(row(view, '2028-02-01').querySelector('.bar').title, /^Udvikling · /);
+  view.remove();
+});
+
+test('hiding the calendar hides its plan; the plan does not change work-day counts', async () => {
+  const withPlan = await mount({ datetime: '2027-12' }, { calendars: [DK, PLAN] });
+  const total = withPlan.shadowRoot.querySelector('.summary').textContent;
+  const id = withPlan.calendars.find((c) => c.fileName === PLAN).id;
+  withPlan.setCalendarVisible(id, false);
+  assert.equal(withPlan.shadowRoot.querySelectorAll('.bar').length, 0);
+  assert.equal(nameOf(withPlan, '2027-12-21'), '');
+  assert.equal(withPlan.shadowRoot.querySelector('.summary').textContent, total);
+  withPlan.remove();
+
+  const without = await mount({ datetime: '2027-12' }, { calendars: [DK] });
+  assert.equal(without.shadowRoot.querySelector('.summary').textContent, total);
+  without.remove();
+});
