@@ -4,7 +4,9 @@ A month calendar in the traditional Danish layout — one column per month, one 
 
 Maywater is inspired by the paper calendars from [Mayland](https://www.mayland.dk/), the Danish calendar brand — the name is a play on theirs. If you like this layout on paper, [their calendars are in the Mayland webshop](https://www.mayland.dk/collections/kalendere-1). Maywater is an independent hobby project, not affiliated with or endorsed by Mayland. Mayland® is a registered trademark of Mayland-Burde A/S.
 
-![Three months in Maywater: weekends and holidays shaded, week numbers on Mondays, holiday names and a work-day count under each month](docs/screenshot.png)
+[![Three months in Maywater: weekends and holidays shaded, week numbers on Mondays, holiday names and a work-day count under each month](docs/screenshot.png)](https://madsh.github.io/maywater/)
+
+**[Try it in your browser →](https://madsh.github.io/maywater/)** Load a calendar from the ☰ menu. You can download the example files from [`calendars/`](calendars/).
 
 - **Offline.** Open `index.html` from Finder or Explorer. No server, no build step, no install.
 - **Your days, your files.** Which days are grey comes from ordinary `.ics` calendar files — a national one, your workplace's, your team's. Nothing is built in, not even weekends.
