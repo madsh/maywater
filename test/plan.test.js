@@ -144,7 +144,7 @@ test('a fourth project is not drawn and is marked in the menu; the menu shows ea
   const status = rows.map((li) => li.querySelector('.status').textContent);
   assert.deepEqual(status, ['', '', '', '', 'maks. 3 projekter']);                     // …and marked in ☰
   const swatches = rows.map((li) => li.querySelector('.swatch')?.getAttribute('class') || '');
-  assert.deepEqual(swatches, ['swatch none', 'swatch p1', 'swatch p2', 'swatch p3', 'swatch none']); // DK and D: a blank, for alignment
+  assert.deepEqual(swatches, ['swatch other', 'swatch p1', 'swatch p2', 'swatch p3', 'swatch other']); // DK and D: grey
 
   view.setCalendarVisible(view.calendars.find((c) => c.name === 'B').id, false);       // hiding B makes room for D
   assert.ok([...view.shadowRoot.querySelectorAll('.bar')].some((bar) => bar.title.includes('D1')));

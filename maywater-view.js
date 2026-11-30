@@ -472,9 +472,9 @@
     .cals li { display: flex; align-items: center; gap: 0.25em; padding: 0.15em 0; }
     .cals label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.4em; cursor: pointer; }
     .cals .cal-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    /* Legend: a small square in the project's colour next to a project calendar's name. */
+    /* Legend: a small square next to each calendar's name, in its project's colour or grey. */
     .cals .swatch { flex: none; width: 0.6em; height: 1em; fill: var(--bar); }
-    .cals .swatch.none { visibility: hidden; } /* keeps names aligned when some calendars are projects */
+    .cals .swatch.other { fill: var(--maywater-faint); } /* calendars that are not a drawn project: grey */
     .cals .status { flex: none; font-size: 0.85em; color: var(--maywater-muted); }
     .cals .status:empty { display: none; }
     .cals .status.problem { color: var(--maywater-accent); }
@@ -548,7 +548,7 @@
     .days > ol { position: relative; z-index: 1; background: transparent; }
     .week-mark {
       position: absolute;
-      left: 3.8em; /* clear of the date column (.label: 3.2em + padding) */
+      left: 2.7em; /* clear of the date column (.label: 2.1em + padding) */
       right: 0;
       top: calc(var(--from) / var(--rows) * 100%);
       height: calc(var(--count) / var(--rows) * 100%);
@@ -569,10 +569,11 @@
     .label {
       display: flex;
       flex: none;
-      width: 3.2em;
+      width: 2.1em; /* weekday letter and day number, close together */
       padding: 0 0.3em;
     }
     .wd { flex: 1; text-decoration: none; }
+    .wd, .num { font-size: 0.85em; }
     .num { text-align: right; }
     .note {
       flex: 1;
@@ -1446,11 +1447,9 @@
         name.textContent = calendar.name;
         name.title = calendar.fileName;
         const project = this.#projects.findIndex((p) => p.id === calendar.id);
-        if (this.#projects.length) {
-          const swatch = planSymbol('■').querySelector('svg');
-          swatch.classList.add('swatch', project >= 0 ? `p${project + 1}` : 'none');
-          name.before(swatch);
-        }
+        const swatch = planSymbol('■').querySelector('svg');
+        swatch.classList.add('swatch', project >= 0 ? `p${project + 1}` : 'other');
+        name.before(swatch);
         const status = row.querySelector('.status');
         const tooMany = this.#extraProjects.has(calendar.id);
         status.textContent = tooMany ? t.tooManyProjects : t.status[calendar.status] || '';
