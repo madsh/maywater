@@ -67,7 +67,7 @@ test('activities are ▼ names and bars with rounded ends, milestones a ◆ with
   assert.ok(row(view, '2027-12-21').querySelector('.milestone'));
   assert.ok(row(view, '2027-12-21').hasAttribute('data-milestone'));
   assert.ok(!row(view, '2027-12-01').hasAttribute('data-milestone')); // an activity's first day is not a milestone day
-  assert.match(row(view, '2027-12-05').querySelector('.bar').title, /^Forundersøgelse · 1\. dec\. 2027 – 17\. dec\. 2027$/);
+  assert.match(row(view, '2027-12-05').querySelector('.bar').title, /^Forundersøgelse · 1\. dec\. 2027 – 17\. dec\. 2027 \(Projekt Intranet\)$/);
   view.remove();
 });
 
@@ -109,4 +109,44 @@ test('hiding the calendar hides its plan; the plan does not change work-day coun
   const without = await mount({ datetime: '2027-12' }, { calendars: [DK] });
   assert.equal(without.shadowRoot.querySelector('.summary').textContent, total);
   without.remove();
+});
+
+// --- Several projects --------------------------------------------------------
+
+const project = (name, ...events) => fakeHandle(`${name}.ics`, ics(...events).replace('X-WR-CALNAME:Plan', `X-WR-CALNAME:${name}`));
+const projectA = () => project('A', ['DTSTART;VALUE=DATE:20280103', 'DTEND;VALUE=DATE:20280108', 'SUMMARY:A1'], ['DTSTART;VALUE=DATE:20280110', 'SUMMARY:A-mål']);
+const projectB = () => project('B', ['DTSTART;VALUE=DATE:20280104', 'DTEND;VALUE=DATE:20280107', 'SUMMARY:B1'], ['DTSTART;VALUE=DATE:20280105', 'DTEND;VALUE=DATE:20280112', 'SUMMARY:B2']);
+const projectC = () => project('C', ['DTSTART;VALUE=DATE:20280103', 'DTEND;VALUE=DATE:20280105', 'SUMMARY:C1'], ['DTSTART;VALUE=DATE:20280111', 'SUMMARY:C-mål']);
+const projectD = () => project('D', ['DTSTART;VALUE=DATE:20280103', 'DTEND;VALUE=DATE:20280120', 'SUMMARY:D1']);
+const barsWithProject = (view, date) => [...row(view, date).querySelectorAll('.bar')].map((bar) => ({
+  lane: Number(bar.style.getPropertyValue('--lane')),
+  project: bar.classList.contains('p2') ? 2 : bar.classList.contains('p3') ? 3 : 1,
+}));
+
+test('up to three projects, each in its own colour and block of lanes', async () => {
+  const view = await mount({ datetime: '2028-01' }, { calendars: [projectA(), projectB(), projectC()] });
+  // A: one lane (0); B: two overlapping activities (lanes 1–2); C: one lane (3).
+  assert.deepEqual(barsWithProject(view, '2028-01-04'), [{ lane: 0, project: 1 }, { lane: 1, project: 2 }, { lane: 3, project: 3 }]);
+  assert.deepEqual(barsWithProject(view, '2028-01-06'), [{ lane: 0, project: 1 }, { lane: 1, project: 2 }, { lane: 2, project: 2 }]);
+  assert.equal(view.shadowRoot.querySelector('.months').style.getPropertyValue('--plan-lanes'), '4');
+  assert.ok(row(view, '2028-01-04').querySelector('.plan-name.p2'));                 // ▼ B1 in project 2's colour
+  assert.equal(row(view, '2028-01-10').dataset.milestone, '1');
+  assert.equal(row(view, '2028-01-11').dataset.milestone, '3');
+  assert.match(row(view, '2028-01-04').querySelector('.bar.p2').title, /\(B\)$/);   // the project is named, not just coloured
+  view.remove();
+});
+
+test('a fourth project is not drawn and is marked in the menu; the menu shows each project\'s colour', async () => {
+  const view = await mount({ datetime: '2028-01' }, { calendars: [DK, projectA(), projectB(), projectC(), projectD()] });
+  assert.equal(nameOf(view, '2028-01-15'), '');                                       // D1 not drawn…
+  assert.ok(![...view.shadowRoot.querySelectorAll('.bar')].some((bar) => bar.title.includes('D1')));
+  const rows = [...view.shadowRoot.querySelectorAll('.cals li')];
+  const status = rows.map((li) => li.querySelector('.status').textContent);
+  assert.deepEqual(status, ['', '', '', '', 'maks. 3 projekter']);                     // …and marked in ☰
+  const swatches = rows.map((li) => li.querySelector('.swatch')?.getAttribute('class') || '');
+  assert.deepEqual(swatches, ['swatch none', 'swatch p1', 'swatch p2', 'swatch p3', 'swatch none']); // DK and D: a blank, for alignment
+
+  view.setCalendarVisible(view.calendars.find((c) => c.name === 'B').id, false);       // hiding B makes room for D
+  assert.ok([...view.shadowRoot.querySelectorAll('.bar')].some((bar) => bar.title.includes('D1')));
+  view.remove();
 });

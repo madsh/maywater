@@ -340,6 +340,7 @@
       hintNoHandles: 'Denne browser kan ikke huske filer – åbn dem igen efter genindlæsning.',
       grant: 'Giv adgang til filerne', saveError: 'Kunne ikke huske kalenderne i denne browser.',
       status: { loading: '…', empty: 'tom', missing: 'mangler', permission: 'kræver adgang' },
+      tooManyProjects: 'maks. 3 projekter', project: 'Projekt',
       kinds: { 'NON-WORKING': 'Fridag', 'PARTIAL-NON-WORKING': 'Delvis fridag' },
     },
     en: {
@@ -351,11 +352,13 @@
       hintNoHandles: 'This browser cannot remember files – open them again after a reload.',
       grant: 'Allow access to the files', saveError: 'Could not remember the calendars in this browser.',
       status: { loading: '…', empty: 'empty', missing: 'missing', permission: 'needs access' },
+      tooManyProjects: 'max 3 projects', project: 'Project',
       kinds: { 'NON-WORKING': 'Day off', 'PARTIAL-NON-WORKING': 'Partial day off' },
     },
   };
 
   const MAX_MONTHS = 12;
+  const MAX_PROJECTS = 3;
   const PAPERS = { A4: ['210mm', '297mm'], A3: ['297mm', '420mm'], LETTER: ['8.5in', '11in'] };
   const PRINT_MARGIN = '10mm';
   const MIN_MONTH_WIDTH_EM = 13;
@@ -371,8 +374,14 @@
       --maywater-shade: #eeeee8;
       --maywater-accent: #9e1b1b;
       --maywater-range: rgb(158 27 27 / 0.08);
-      --maywater-plan: #9e1b1b;
-      --maywater-plan-bar: #b86561; /* lighter, less saturated than the names */
+      /* Up to three projects, from the Okabe-Ito palette (distinct with colour
+         blindness): vermillion, blue, bluish green. Bars ≥ 3:1, names ≥ 4.5:1. */
+      --maywater-plan: #a33f00;
+      --maywater-plan-bar: #d55e00;
+      --maywater-plan-2: #005a8c;
+      --maywater-plan-bar-2: #0072b2;
+      --maywater-plan-3: #00704f;
+      --maywater-plan-bar-3: #009e73;
       display: block;
       font-family: Verdana, Geneva, sans-serif;
       color: var(--maywater-text);
@@ -387,8 +396,12 @@
         --maywater-shade: #232323;
         --maywater-accent: #d46a6a;
         --maywater-range: rgb(212 106 106 / 0.15);
-        --maywater-plan: #d46a6a;
-        --maywater-plan-bar: #a8605c;
+        --maywater-plan: #f09a5e;
+        --maywater-plan-bar: #e8803a;
+        --maywater-plan-2: #6bbcec;
+        --maywater-plan-bar-2: #4aa3df;
+        --maywater-plan-3: #4cc79f;
+        --maywater-plan-bar-3: #2fb88c;
       }
     }
     :host([hidden]) { display: none; }
@@ -451,6 +464,9 @@
     .cals li { display: flex; align-items: center; gap: 0.25em; padding: 0.15em 0; }
     .cals label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.4em; cursor: pointer; }
     .cals .cal-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    /* Legend: a ◆ in the project's colour next to a project calendar's name. */
+    .cals .swatch { flex: none; width: 0.6em; height: 1em; fill: var(--bar); }
+    .cals .swatch.none { visibility: hidden; } /* keeps names aligned when some calendars are projects */
     .cals .status { flex: none; font-size: 0.85em; color: var(--maywater-muted); }
     .cals .status:empty { display: none; }
     .cals .status.problem { color: var(--maywater-accent); }
@@ -491,6 +507,8 @@
       min-height: 1.6em;
       line-height: 1.6em;
       border-top: 1px solid transparent;
+      /* Keep text clear of the plan lanes along the right edge. */
+      padding-right: calc(var(--plan-lanes, 0) * 0.75em);
     }
     ol > li[data-week-start]::before {
       content: '';
@@ -580,15 +598,19 @@
       bottom: 0;
       left: 0.15em;
       width: 0.45em;
-      background: var(--maywater-plan-bar);
+      background: var(--bar);
     }
     .bar.first::before { top: 0.3em; border-top-left-radius: 0.225em; border-top-right-radius: 0.225em; }
     .bar.last::before { bottom: 0.3em; border-bottom-left-radius: 0.225em; border-bottom-right-radius: 0.225em; }
-    .plan-name { color: var(--maywater-plan); }
+    /* Project colours: --name for names, --bar for bars, symbols and milestone dates. */
+    .bar, .plan-name, li[data-milestone], .swatch { --name: var(--maywater-plan); --bar: var(--maywater-plan-bar); }
+    .p2, li[data-milestone="2"] { --name: var(--maywater-plan-2); --bar: var(--maywater-plan-bar-2); }
+    .p3, li[data-milestone="3"] { --name: var(--maywater-plan-3); --bar: var(--maywater-plan-bar-3); }
+    .plan-name { color: var(--name); }
     /* ◆ before a milestone's name, ▼ before an activity's: inline SVG on the same
        6×10 box (see planSymbol), so the ▼ is exactly the lower half of the ◆.
        The character itself is kept for copying and screen readers but not shown. */
-    .plan-name .symbol { color: var(--maywater-plan-bar); }
+    .plan-name .symbol { color: var(--bar); }
     .plan-name .symbol svg {
       /* 1.75 × a capital letter's height, 6:10 like one, centred on the
          capitals' midline; the ▼ is the ◆'s lower half. */
@@ -613,7 +635,7 @@
     /* Milestones share the bars' colour: the ◆, its name and the date. */
     .plan-name.milestone,
     li[data-milestone] .wd,
-    li[data-milestone] .num { color: var(--maywater-plan-bar); }
+    li[data-milestone] .num { color: var(--bar); }
 
     /* Drag from one date number to another: the range is tinted (not grey, which
        means a day off) and a tooltip at the cursor counts its work days. */
@@ -680,6 +702,7 @@
       ol > li {
         box-sizing: border-box; /* row borders count inside the row height */
         min-height: 0;
+        padding-right: 0; /* the plan is not printed */
         /* printable height (set from paper size) minus heading and footer, 31 rows */
         height: calc((var(--print-height, 277mm) - 14mm) / 31);
         line-height: 1;
@@ -809,7 +832,10 @@
     // handle: FileSystemFileHandle (remembered) — or file: File (this session only)
     #records = [];
     #days = new Map();
-    #plan = { activities: [], milestones: [] };
+    // Projects: visible calendars with plan items, in menu order, at most MAX_PROJECTS.
+    // [{ id, name, activities, milestones }]; #extraProjects: ids of the ones left out.
+    #projects = [];
+    #extraProjects = new Set();
     #message = '';
     #ready = Promise.resolve();
     #onDocumentClick = (event) => {
@@ -1065,11 +1091,17 @@
     }
 
     #reindex() {
-      const shown = this.#records
-        .filter((r) => r.visible && r.calendar)
-        .map((r) => ({ ...r.calendar, name: r.calendar.name || r.fileName }));
+      const visible = this.#records.filter((r) => r.visible && r.calendar);
+      const shown = visible.map((r) => ({ ...r.calendar, name: r.calendar.name || r.fileName }));
       this.#days = indexDays(shown);
-      this.#plan = planItems(shown);
+      this.#projects = [];
+      this.#extraProjects = new Set();
+      visible.forEach((record, i) => {
+        const { activities, milestones } = planItems([shown[i]]);
+        if (!activities.length && !milestones.length) return;
+        if (this.#projects.length < MAX_PROJECTS) this.#projects.push({ id: record.id, name: shown[i].name, activities, milestones });
+        else this.#extraProjects.add(record.id);
+      });
       this.render();
     }
 
@@ -1145,7 +1177,7 @@
       this.#updatePrintLayout();
 
       const start = this.start;
-      const plan = this.#visiblePlan(start, this.monthCount, lang);
+      const plan = this.#visiblePlan(start, this.monthCount, lang, t);
       const fragment = document.createDocumentFragment();
       for (let i = 0; i < this.monthCount; i++) {
         fragment.appendChild(this.#renderMonth(start.getFullYear(), start.getMonth() + i, lang, t, plan));
@@ -1285,9 +1317,16 @@
         const name = row.querySelector('.cal-name');
         name.textContent = calendar.name;
         name.title = calendar.fileName;
+        const project = this.#projects.findIndex((p) => p.id === calendar.id);
+        if (this.#projects.length) {
+          const swatch = planSymbol('◆').querySelector('svg');
+          swatch.classList.add('swatch', project >= 0 ? `p${project + 1}` : 'none');
+          name.before(swatch);
+        }
         const status = row.querySelector('.status');
-        status.textContent = t.status[calendar.status] || '';
-        status.classList.toggle('problem', calendar.status === 'missing' || calendar.status === 'permission');
+        const tooMany = this.#extraProjects.has(calendar.id);
+        status.textContent = tooMany ? t.tooManyProjects : t.status[calendar.status] || '';
+        status.classList.toggle('problem', tooMany || calendar.status === 'missing' || calendar.status === 'permission');
         const remove = row.querySelector('.remove');
         remove.setAttribute('aria-label', `${t.remove} ${calendar.name}`);
         remove.title = t.remove;
@@ -1297,38 +1336,44 @@
     }
 
     /**
-     * The plan items in the months shown, by day: lanes are assigned over the whole
-     * range shown, so an activity keeps its lane from one month column to the next.
+     * The plan items in the months shown, by day. Each project gets its own block
+     * of lanes (project 1 at the right edge, then 2, then 3), assigned over the
+     * whole range shown so an activity keeps its lane from one month to the next.
      */
-    #visiblePlan(start, monthCount, lang) {
+    #visiblePlan(start, monthCount, lang, t) {
       const first = start;
       const last = new Date(start.getFullYear(), start.getMonth() + monthCount, 0);
-      const shown = this.#plan.activities.filter((a) => a.end >= first && a.start <= last);
-      const { lanes, activities } = assignLanes(shown);
       const format = new Intl.DateTimeFormat(lang, { day: 'numeric', month: 'short', year: 'numeric' });
 
-      const bars = new Map(); // YYYY-MM-DD → [{ lane, first, last, title }]
-      const names = new Map(); // YYYY-MM-DD → [text]
-      const addName = (key, text) => names.set(key, [...(names.get(key) || []), text]);
-      for (const activity of activities) {
-        const title = `${activity.name ? `${activity.name} · ` : ''}${format.format(activity.start)} – ${format.format(activity.end)}`;
-        const from = activity.start < first ? first : activity.start;
-        const to = activity.end > last ? last : activity.end;
-        for (let date = from; date <= to; date = addDays(date, 1)) {
-          const key = toKey(date);
-          bars.set(key, [...(bars.get(key) || []), {
-            lane: activity.lane,
-            first: date.getTime() === activity.start.getTime(),
-            last: date.getTime() === activity.end.getTime(),
-            title,
-          }]);
+      const bars = new Map(); // YYYY-MM-DD → [{ lane, first, last, title, project }]
+      const names = new Map(); // YYYY-MM-DD → [{ symbol, text, milestone, project }]
+      const add = (map, key, value) => map.set(key, [...(map.get(key) || []), value]);
+      let lanes = 0;
+      this.#projects.forEach((project, index) => {
+        const shown = project.activities.filter((a) => a.end >= first && a.start <= last);
+        const assigned = assignLanes(shown);
+        for (const activity of assigned.activities) {
+          const dates = `${format.format(activity.start)} – ${format.format(activity.end)}`;
+          const title = `${activity.name ? `${activity.name} · ` : ''}${dates} (${project.name})`;
+          const from = activity.start < first ? first : activity.start;
+          const to = activity.end > last ? last : activity.end;
+          for (let date = from; date <= to; date = addDays(date, 1)) {
+            add(bars, toKey(date), {
+              lane: lanes + activity.lane,
+              first: date.getTime() === activity.start.getTime(),
+              last: date.getTime() === activity.end.getTime(),
+              title,
+              project: index,
+            });
+          }
+          if (activity.name && activity.start >= first) add(names, toKey(activity.start), { symbol: '▼', text: activity.name, project: index });
         }
-        if (activity.name && activity.start >= first) addName(toKey(activity.start), { symbol: '▼', text: activity.name });
-      }
-      for (const milestone of this.#plan.milestones) {
-        if (milestone.start < first || milestone.start > last) continue;
-        addName(toKey(milestone.start), { symbol: '◆', text: milestone.name, milestone: true });
-      }
+        lanes += assigned.lanes;
+        for (const milestone of project.milestones) {
+          if (milestone.start < first || milestone.start > last) continue;
+          add(names, toKey(milestone.start), { symbol: '◆', text: milestone.name, milestone: true, project: index });
+        }
+      });
       return { lanes, bars, names };
     }
 
@@ -1384,10 +1429,11 @@
         const names = [...new Set(named.map((item) => item.name))].join(' · ');
         const nameElement = li.querySelector('.name');
         nameElement.textContent = names;
-        for (const { symbol, text, milestone } of plan.names.get(key) || []) {
+        for (const { symbol, text, milestone, project } of plan.names.get(key) || []) {
           const span = document.createElement('span');
           span.className = milestone ? 'plan-name milestone' : 'plan-name';
-          if (milestone) li.dataset.milestone = '';
+          if (project) span.classList.add(`p${project + 1}`);
+          if (milestone && !li.hasAttribute('data-milestone')) li.dataset.milestone = project + 1;
           if (nameElement.textContent) span.append(' · ');
           span.append(planSymbol(symbol));
           if (text) span.append(` ${text}`);
@@ -1401,6 +1447,7 @@
           element.className = 'bar';
           element.classList.toggle('first', bar.first);
           element.classList.toggle('last', bar.last);
+          if (bar.project) element.classList.add(`p${bar.project + 1}`);
           element.style.setProperty('--lane', bar.lane);
           element.title = bar.title;
           lanes.appendChild(element);

@@ -29,13 +29,13 @@
   </main>
   <script type="module">
     // With no calendars opened yet, start with the Danish 2027–2036 calendar and
-    // the example project plan. Works when the page is served (e.g. GitHub Pages);
+    // three example project plans. Works when the page is served (e.g. GitHub Pages);
     // from disk the browser blocks the fetch and the calendar simply starts empty.
     await customElements.whenDefined('maywater-view');
     const view = document.querySelector('maywater-view');
     await view.ready;
     if (!view.calendars.length) {
-      for (const name of ['dk-2027-2036.ics', 'projekt-2028.ics']) {
+      for (const name of ['dk-2027-2036.ics', 'projekt-2028.ics', 'projekt-flytning-2028.ics', 'projekt-kampagne-2028.ics']) {
         try {
           const response = await fetch(`calendars/${name}`);
           if (response.ok) await view.addCalendar(new File([await response.text()], name, { type: 'text/calendar' }));

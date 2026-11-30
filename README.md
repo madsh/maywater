@@ -4,9 +4,9 @@ A month calendar in the traditional Danish layout — one column per month, one 
 
 Maywater is inspired by the paper calendars from [Mayland](https://www.mayland.dk/), the Danish calendar brand — the name is a play on theirs. If you like this layout on paper, [their calendars are in the Mayland webshop](https://www.mayland.dk/collections/kalendere-1). Maywater is an independent hobby project, not affiliated with or endorsed by Mayland. Mayland® is a registered trademark of Mayland-Burde A/S.
 
-[![Three months in Maywater: weekends and holidays shaded, holiday names, a project plan with activity bars and milestones, and a work-day count under each month](docs/screenshot.png)](https://madsh.github.io/maywater/)
+[![Three months in Maywater: weekends and holidays shaded, holiday names, three project plans with coloured activity bars and milestones, and a work-day count under each month](docs/screenshot.png)](https://madsh.github.io/maywater/)
 
-**[Try it in your browser →](https://madsh.github.io/maywater/)** It opens with the Danish 2027–2036 calendar and an example project plan loaded. Add more from the ☰ menu; there are example files in [`calendars/`](calendars/).
+**[Try it in your browser →](https://madsh.github.io/maywater/)** It opens with the Danish 2027–2036 calendar and three example project plans loaded. Add more from the ☰ menu; there are example files in [`calendars/`](calendars/).
 
 - **Offline.** Open `index.html` from Finder or Explorer. No server, no build step, no install.
 - **Your days, your files.** Which days are grey comes from ordinary `.ics` calendar files — a national one, your workplace's, your team's. Nothing is built in, not even weekends.
@@ -74,7 +74,9 @@ An all-day event without `CATEGORIES` is part of a project plan:
 - If it's on a **single date**, it's a **milestone**, shown as **◆ Name** on that day, with the date in the same soft red as the bars.
 - Timed events (meetings) are not part of the plan and are not drawn.
 
-The plan doesn't change the work-day counts, and it's left out when printing. Any planning tool that can export an `.ics` file works; [`calendars/projekt-2028.ics`](calendars/projekt-2028.ics) is an example plan:
+Each calendar file with plan events is a **project**. Up to three projects are shown at once, in the order they're listed in ☰: the first in vermillion, the second in blue, the third in bluish green (the Okabe-Ito colours, which stay distinguishable with colour blindness). ☰ shows each project's colour next to its name. Each project keeps its bars together, the first one along the right edge. A fourth project is not drawn and is marked **maks. 3 projekter** in ☰; hide one of the others to show it. Hovering over a bar also names its project, so colour is never the only cue.
+
+The plan doesn't change the work-day counts, and it's left out when printing. Any planning tool that can export an `.ics` file works. [`calendars/projekt-2028.ics`](calendars/projekt-2028.ics), [`projekt-flytning-2028.ics`](calendars/projekt-flytning-2028.ics) and [`projekt-kampagne-2028.ics`](calendars/projekt-kampagne-2028.ics) are example plans; an activity looks like this:
 
 ```
 BEGIN:VEVENT
@@ -121,7 +123,7 @@ Any element inside with `slot="YYYY-MM-DD"` is shown as a note on that day:
 </maywater-view>
 ```
 
-Colours can be changed with the CSS custom properties `--maywater-text`, `--maywater-muted`, `--maywater-bg`, `--maywater-line`, `--maywater-faint` (weekday letters, day numbers and holiday names), `--maywater-shade`, `--maywater-accent`, `--maywater-range` (the tint of a dragged range) and `--maywater-plan` (activity names), `--maywater-plan-bar` (plan bars and milestones). The full API and design notes are in [docs/architecturedefinition.md](docs/architecturedefinition.md).
+Colours can be changed with the CSS custom properties `--maywater-text`, `--maywater-muted`, `--maywater-bg`, `--maywater-line`, `--maywater-faint` (weekday letters, day numbers and holiday names), `--maywater-shade`, `--maywater-accent`, `--maywater-range` (the tint of a dragged range) and `--maywater-plan` / `--maywater-plan-bar` (project 1: activity names / bars and milestones), `--maywater-plan-2` / `--maywater-plan-bar-2` and `--maywater-plan-3` / `--maywater-plan-bar-3` (projects 2 and 3). The full API and design notes are in [docs/architecturedefinition.md](docs/architecturedefinition.md).
 
 ## Browser support
 
