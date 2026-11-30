@@ -34,6 +34,8 @@ Maywater remembers which files you opened. After a browser restart Chrome may as
 
 Hover over a grey date (or focus it with Tab) to see which calendar made it grey.
 
+To count work days between two dates, press on a date number and drag to the other date, across months if you like. A tooltip next to the pointer shows the number of work days, counting both the first and the last day, and the range is tinted blue until you let go (or press Esc).
+
 ## Calendar files
 
 Maywater reads standard iCalendar (`.ics`) files. Each event marks one day or a range of days, and its `CATEGORIES` decides how the day looks:
@@ -99,7 +101,7 @@ Any element inside with `slot="YYYY-MM-DD"` is shown as a note on that day:
 </maywater-view>
 ```
 
-Colours can be changed with the CSS custom properties `--maywater-text`, `--maywater-muted`, `--maywater-bg`, `--maywater-line`, `--maywater-shade` and `--maywater-accent`. The full API and design notes are in [docs/architecturedefinition.md](docs/architecturedefinition.md).
+Colours can be changed with the CSS custom properties `--maywater-text`, `--maywater-muted`, `--maywater-bg`, `--maywater-line`, `--maywater-shade`, `--maywater-accent` and `--maywater-range` (the tint of a dragged range). The full API and design notes are in [docs/architecturedefinition.md](docs/architecturedefinition.md).
 
 ## Browser support
 

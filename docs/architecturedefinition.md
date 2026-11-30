@@ -113,6 +113,7 @@ Standard iCalendar. Each `VEVENT` covers one day or a range (`DTSTART` / `DTEND`
 - Nothing is built in — not even weekends. Days not marked by any shown calendar are working days; a month with no marked days shows "Ingen kalenderdata" instead of a count.
 - Shading from all shown calendars is grey, with no colour per calendar. If calendars disagree, the strictest wins (`NON-WORKING` > `PARTIAL-NON-WORKING` > `OBSERVANCE`).
 - Hovering or focusing a shaded date shows a tooltip listing each reason and its calendar.
+- Pressing on a date number and dragging to another date (in any month shown, in either direction) tints the range and shows a tooltip at the pointer with its work days, both ends included, and the dates. Releasing the pointer or pressing Escape clears it. Works with mouse, pen and touch (pointer events); the count uses the same rules as the monthly totals (`Maywater.workingDaysBetween`).
 - Only events with one of the three categories show their name on the row. Plain events (meetings, seminars) are read but not drawn yet.
 - Recurring events (`RRULE`, `RDATE`) are ignored by design: blocking many days should take the effort of listing each one. Cancelled events are ignored too.
 
@@ -129,4 +130,4 @@ Each day exposes a named slot equal to its date, so the page can add notes:
 `addCalendar(fileHandleOrFile)`, `removeCalendar(id)`, `setCalendarVisible(id, visible)`, `reload()`, `ready`, `calendars`, `printLayout`, `shift(months)`, `goToday()`. Events: `maywater-navigate`, `maywater-calendars-change`.
 
 ### Styling hooks
-CSS custom properties `--maywater-text`, `--maywater-muted`, `--maywater-bg`, `--maywater-line`, `--maywater-shade`, `--maywater-accent`, and parts `nav`, `menu`, `months`, `month`, `day`. Dark mode and print styles are built in.
+CSS custom properties `--maywater-text`, `--maywater-muted`, `--maywater-bg`, `--maywater-line`, `--maywater-shade`, `--maywater-accent`, `--maywater-range` (tint of a dragged range), and parts `nav`, `menu`, `months`, `month`, `day`. Dark mode and print styles are built in.

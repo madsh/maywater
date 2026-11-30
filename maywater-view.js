@@ -40,6 +40,8 @@
 //   SUMMARY                         optional name
 //   Several calendars can be shown at once; the strictest category wins.
 //   Hovering or focusing a shaded date shows which calendar(s) shaded it.
+//   Dragging from one date number to another shows the work days in between
+//   (both ends included) in a tooltip at the pointer.
 //   Recurring events (RRULE / RDATE) are ignored by design: blocking many days
 //   should take the effort of listing each one.
 //
@@ -236,8 +238,25 @@
     return { total, remaining };
   }
 
+  /** "YYYY-MM-DD" → local Date. */
+  function fromKey(key) {
+    const [y, m, d] = key.split('-').map(Number);
+    return new Date(y, m - 1, d);
+  }
+
+  /** Work days from one date to another, both included, in either order. */
+  function workingDaysBetween(a, b, days) {
+    const [from, to] = a <= b ? [a, b] : [b, a];
+    let count = 0;
+    for (let date = from; date <= to; date = addDays(date, 1)) {
+      if (isWorkingDay(date, days)) count++;
+    }
+    return count;
+  }
+
   globalThis.Maywater = {
-    KINDS, toKey, parseMonth, addDays, isoWeek, parseCalendar, indexDays, parseDays, isWorkingDay, workingDays,
+    KINDS, toKey, fromKey, parseMonth, addDays, isoWeek, parseCalendar, indexDays, parseDays, isWorkingDay, workingDays,
+    workingDaysBetween,
   };
 
   if (typeof customElements === 'undefined') return; // e.g. Node: data functions only
@@ -286,7 +305,7 @@
   const strings = {
     da: {
       previous: 'Forrige måned', next: 'Næste måned', today: 'I dag', week: 'Uge',
-      workdays: 'arbejdsdage', left: 'tilbage', noData: 'Ingen kalenderdata',
+      workday: 'arbejdsdag', workdays: 'arbejdsdage', left: 'tilbage', noData: 'Ingen kalenderdata',
       menu: 'Kalendere', open: 'Åbn .ics-fil…', print: 'Udskriv…', remove: 'Fjern',
       empty: 'Ingen kalendere endnu.',
       hint: 'Filerne læses igen, når siden genindlæses.',
@@ -297,7 +316,7 @@
     },
     en: {
       previous: 'Previous month', next: 'Next month', today: 'Today', week: 'Week',
-      workdays: 'work days', left: 'left', noData: 'No calendar data',
+      workday: 'work day', workdays: 'work days', left: 'left', noData: 'No calendar data',
       menu: 'Calendars', open: 'Open .ics file…', print: 'Print…', remove: 'Remove',
       empty: 'No calendars yet.',
       hint: 'Files are read again when the page reloads.',
@@ -321,6 +340,7 @@
       --maywater-line: #a0a0a0;
       --maywater-shade: #cfcfcf;
       --maywater-accent: #b32222;
+      --maywater-range: rgb(47 111 219 / 0.18);
       display: block;
       font-family: Verdana, Geneva, sans-serif;
       color: var(--maywater-text);
@@ -333,6 +353,7 @@
         --maywater-line: #555;
         --maywater-shade: #3a3a3a;
         --maywater-accent: #ff6b6b;
+        --maywater-range: rgb(120 160 255 / 0.25);
       }
     }
     :host([hidden]) { display: none; }
@@ -494,6 +515,31 @@
     .tip ul { margin: 0; padding: 0 0 0 1em; }
     .tip .src { color: var(--maywater-muted); }
 
+    /* Drag from one date number to another: the range is tinted (not grey, which
+       means a day off) and a tooltip at the cursor counts its work days. */
+    .num { cursor: crosshair; user-select: none; -webkit-user-select: none; touch-action: none; }
+    .selecting { cursor: crosshair; user-select: none; -webkit-user-select: none; }
+    .selecting .tip { display: none !important; }
+    li.in-range { background-image: linear-gradient(var(--maywater-range), var(--maywater-range)); }
+    li.in-range.partial .label { background-image: linear-gradient(var(--maywater-range), var(--maywater-range)); }
+    .range-tip {
+      position: fixed;
+      z-index: 4;
+      pointer-events: none;
+      padding: 0.4em 0.6em;
+      font-size: 0.75em;
+      line-height: 1.4;
+      white-space: nowrap;
+      color: var(--maywater-text);
+      background: var(--maywater-bg);
+      border: 1px solid var(--maywater-line);
+      border-radius: 4px;
+      box-shadow: 0 2px 8px rgb(0 0 0 / 0.2);
+    }
+    .range-tip[hidden] { display: none; }
+    .range-tip strong { display: block; }
+    .range-tip .src { color: var(--maywater-muted); }
+
     .summary {
       margin: 0.3em 0 0;
       font-size: 0.8em;
@@ -504,7 +550,8 @@
     /* Print: the months shown side by side, day rows filling the page height
        and lining up across months. Page size is set by the component (@page). */
     @media print {
-      nav, .tip { display: none !important; }
+      nav, .tip, .range-tip { display: none !important; }
+      li.in-range, li.in-range.partial .label { background-image: none; }
       :host {
         --maywater-text: #000;
         --maywater-muted: #444;
@@ -575,6 +622,7 @@
       </div>
     </nav>
     <div class="months" part="months" aria-live="polite"></div>
+    <div class="range-tip" hidden><strong></strong><span class="src"></span></div>
   `;
 
   const monthTemplate = document.createElement('template');
@@ -646,6 +694,14 @@
     #printing = false;
     #onBeforePrint = () => { this.#printing = true; };
     #onAfterPrint = () => { this.#printing = false; };
+    // Drag from a date number: { from, to, pointerId } with YYYY-MM-DD keys, or null.
+    #range = null;
+    #onRangeMove = (event) => this.#moveRange(event);
+    #onRangeEnd = (event) => {
+      if (event.type === 'keydown' && event.key !== 'Escape') return;
+      if (event.pointerId !== undefined && event.pointerId !== this.#range?.pointerId) return;
+      this.#endRange();
+    };
 
     constructor() {
       super();
@@ -680,6 +736,12 @@
         }
       });
 
+      const months = this.shadowRoot.querySelector('.months');
+      months.addEventListener('pointerdown', (event) => this.#startRange(event));
+      months.addEventListener('selectstart', (event) => {
+        if (this.#range) event.preventDefault();
+      });
+
       this.shadowRoot.addEventListener('keydown', (event) => {
         if (event.key === 'Escape' && !this.#panel.hidden) {
           this.#toggleMenu(false);
@@ -704,6 +766,7 @@
       window.removeEventListener('focus', this.#onFocus);
       window.removeEventListener('beforeprint', this.#onBeforePrint);
       window.removeEventListener('afterprint', this.#onAfterPrint);
+      this.#endRange();
     }
 
     attributeChangedCallback(name) {
@@ -961,6 +1024,91 @@
         fragment.appendChild(this.#renderMonth(start.getFullYear(), start.getMonth() + i, lang, t));
       }
       this.shadowRoot.querySelector('.months').replaceChildren(fragment);
+      if (this.#range) this.#paintRange(); // e.g. calendars re-read mid-drag
+    }
+
+    // --- Work days between two dates (drag from a date number) ---------------
+
+    #startRange(event) {
+      if (event.button !== 0 || event.isPrimary === false) return;
+      const num = event.target.closest?.('.num');
+      const day = num?.closest('li[data-date]');
+      if (!day) return;
+      event.preventDefault();
+      // Touch captures the pointer to where it started; release it so moves report the day under the finger.
+      if (num.hasPointerCapture?.(event.pointerId)) num.releasePointerCapture(event.pointerId);
+      this.#endRange();
+      this.#range = { from: day.dataset.date, to: day.dataset.date, pointerId: event.pointerId };
+      this.shadowRoot.querySelector('.months').classList.add('selecting');
+      window.addEventListener('pointermove', this.#onRangeMove);
+      window.addEventListener('pointerup', this.#onRangeEnd);
+      window.addEventListener('pointercancel', this.#onRangeEnd);
+      window.addEventListener('keydown', this.#onRangeEnd);
+      window.addEventListener('blur', this.#onRangeEnd);
+      this.#paintRange();
+      this.#placeRangeTip(event);
+    }
+
+    #moveRange(event) {
+      if (!this.#range || event.pointerId !== this.#range.pointerId) return;
+      // The day under the pointer; between months or outside them, keep the last one.
+      const day = event.composedPath().find((node) => node instanceof Element && node.matches('ol > li[data-date]'));
+      if (day && this.shadowRoot.contains(day) && day.dataset.date !== this.#range.to) {
+        this.#range.to = day.dataset.date;
+        this.#paintRange();
+      }
+      this.#placeRangeTip(event);
+    }
+
+    #endRange() {
+      if (!this.#range) return;
+      this.#range = null;
+      window.removeEventListener('pointermove', this.#onRangeMove);
+      window.removeEventListener('pointerup', this.#onRangeEnd);
+      window.removeEventListener('pointercancel', this.#onRangeEnd);
+      window.removeEventListener('keydown', this.#onRangeEnd);
+      window.removeEventListener('blur', this.#onRangeEnd);
+      this.shadowRoot.querySelector('.months').classList.remove('selecting');
+      this.shadowRoot.querySelector('.range-tip').hidden = true;
+      for (const li of this.shadowRoot.querySelectorAll('li.in-range')) li.classList.remove('in-range');
+    }
+
+    /** Tint the days in the range and write the count into the tooltip. */
+    #paintRange() {
+      const { from, to } = this.#range;
+      const [first, last] = from <= to ? [from, to] : [to, from];
+      for (const li of this.shadowRoot.querySelectorAll('ol > li[data-date]')) {
+        const key = li.dataset.date;
+        li.classList.toggle('in-range', key >= first && key <= last);
+      }
+
+      const t = this.#strings;
+      const tip = this.shadowRoot.querySelector('.range-tip');
+      const hasData = [...this.#days.values()].some((entry) => entry.kind);
+      const count = workingDaysBetween(fromKey(first), fromKey(last), this.#days);
+      tip.querySelector('strong').textContent = hasData ? `${count} ${count === 1 ? t.workday : t.workdays}` : t.noData;
+
+      const firstDate = fromKey(first);
+      const lastDate = fromKey(last);
+      const options = { day: 'numeric', month: 'short' };
+      if (firstDate.getFullYear() !== lastDate.getFullYear()) options.year = 'numeric';
+      const format = new Intl.DateTimeFormat(this.#language, options);
+      tip.querySelector('.src').textContent = first === last ? format.format(firstDate) : `${format.format(firstDate)} – ${format.format(lastDate)}`;
+      tip.hidden = false;
+    }
+
+    /** Keep the tooltip just below and right of the pointer, inside the window. */
+    #placeRangeTip(event) {
+      const tip = this.shadowRoot.querySelector('.range-tip');
+      const offset = 14;
+      let x = event.clientX + offset;
+      let y = event.clientY + offset;
+      const width = tip.offsetWidth;
+      const height = tip.offsetHeight;
+      if (x + width > window.innerWidth - 4) x = event.clientX - offset - width;
+      if (y + height > window.innerHeight - 4) y = event.clientY - offset - height;
+      tip.style.left = `${Math.max(4, x)}px`;
+      tip.style.top = `${Math.max(4, y)}px`;
     }
 
     /** Print layout for the months shown: columns per page and the page's @page size. */
