@@ -73,7 +73,17 @@ test('the range can span months', async () => {
   view.remove();
 });
 
-test('Escape cancels; pressing outside a date number does not start a range', async () => {
+test('the whole date box starts a range: the weekday letter as well as the number', async () => {
+  const view = await mount({ datetime: '2027-12' }, { calendars: [DK] });
+  pointer('pointerdown', row(view, '2027-12-06').querySelector('.wd'));
+  assert.equal(tip(view).hidden, false);
+  pointer('pointermove', row(view, '2027-12-10').querySelector('.wd'));
+  assert.equal(tip(view).querySelector('strong').textContent, '5 arbejdsdage');
+  pointer('pointerup', document.body);
+  view.remove();
+});
+
+test('Escape cancels; pressing outside a date box does not start a range', async () => {
   const view = await mount({ datetime: '2027-12' }, { calendars: [DK] });
   pointer('pointerdown', row(view, '2027-12-06').querySelector('.note'));
   assert.equal(tip(view).hidden, true);

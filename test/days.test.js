@@ -8,30 +8,34 @@ const KONTOR = 'kontor-2027-12.ics';
 
 before(setupDom);
 
-test('each week has one faint week number, over its Monday–Saturday rows', async () => {
+test('each week has one faint week number, sized for a full week; split weeks are clipped', async () => {
   const view = await mount({ datetime: '2027-12' });
   const marks = [...view.shadowRoot.querySelectorAll('.week-mark')].map((m) => ({
     week: m.textContent, from: m.style.getPropertyValue('--from'), count: m.style.getPropertyValue('--count'),
   }));
-  // Over Monday–Saturday, so Sundays stay free.
   assert.deepEqual(marks, [
-    { week: '48', from: '0', count: '4' },   // Wed 1 – Sat 4
+    { week: '48', from: '-2', count: '6' },  // Mon 29 Nov – Sat 4 Dec: the top two rows are clipped
     { week: '49', from: '5', count: '6' },   // Mon 6 – Sat 11
     { week: '50', from: '12', count: '6' },
     { week: '51', from: '19', count: '6' },
-    { week: '52', from: '26', count: '5' },  // Mon 27 – Fri 31
+    { week: '52', from: '26', count: '6' },  // Mon 27 – Sat 1 Jan: the last row is clipped
   ]);
   assert.equal(view.shadowRoot.querySelector('.weeks').style.getPropertyValue('--rows'), '31');
   assert.equal(view.shadowRoot.querySelector('.weeks').getAttribute('aria-hidden'), 'true');
   view.remove();
 });
 
-test('a part-week that is only a Sunday still gets its number there', async () => {
-  const view = await mount({ datetime: '2027-08' });   // Aug 2027 starts on Sunday 1 (week 30)
-  const first = view.shadowRoot.querySelector('.week-mark');
-  assert.equal(first.textContent, '30');
-  assert.equal(first.style.getPropertyValue('--from'), '0');
-  assert.equal(first.style.getPropertyValue('--count'), '1');
+test('a week with only its Sunday in the month gets no number', async () => {
+  const view = await mount({ datetime: '2027-08' });   // August 2027 starts on Sunday 1 (week 30)
+  assert.equal(view.shadowRoot.querySelector('.week-mark').textContent, '31');
+  view.remove();
+});
+
+test('a week ending on the last day of the month is full and gets its number', async () => {
+  const view = await mount({ datetime: '2028-04' });   // April 2028: Mon 24 – Sun 30 is week 17
+  const last = [...view.shadowRoot.querySelectorAll('.week-mark')].at(-1);
+  assert.equal(last.textContent, '17');
+  assert.equal(last.style.getPropertyValue('--from'), '23');
   view.remove();
 });
 

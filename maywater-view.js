@@ -39,11 +39,11 @@
 //   CATEGORIES:OBSERVANCE           name shown, still a work day
 //   SUMMARY                         optional name
 //   No category, all-day            project plan: two or more dates → activity
-//                                   (a bar in a lane), one date → milestone (◆ name).
+//                                   (a bar in a lane), one date → milestone (▶ name).
 //                                   Timed events without a category are not drawn.
 //   Several calendars can be shown at once; the strictest category wins.
 //   Hovering or focusing a shaded date shows which calendar(s) shaded it.
-//   Dragging from one date number to another shows the work days in between
+//   Dragging from one date (weekday letter or number) to another shows the work days in between
 //   (both ends included) in a tooltip at the pointer.
 //   Recurring events (RRULE / RDATE) are ignored by design: blocking many days
 //   should take the effort of listing each one.
@@ -352,6 +352,18 @@
 
   const MAX_MONTHS = 12;
   const MAX_PROJECTS = 3;
+  // A phone turned sideways (touch screen, landscape, at most 500px tall) shows half a year.
+  const PHONE_LANDSCAPE = '(pointer: coarse) and (orientation: landscape) and (max-height: 500px)';
+  const PHONE_LANDSCAPE_MONTHS = 6;
+  const isPhoneLandscape = () => Boolean(globalThis.matchMedia?.(PHONE_LANDSCAPE).matches);
+  // Any phone (touch screen, narrow either way): no buttons; swipe to navigate.
+  const PHONE = '(pointer: coarse) and (max-width: 500px), (pointer: coarse) and (max-height: 500px)';
+  const isPhone = () => Boolean(globalThis.matchMedia?.(PHONE).matches);
+  // A phone held upright: the month is fitted to the screen height, so it needs no scrolling.
+  const PHONE_PORTRAIT = '(pointer: coarse) and (orientation: portrait) and (max-width: 500px)';
+  const isPhonePortrait = () => Boolean(globalThis.matchMedia?.(PHONE_PORTRAIT).matches);
+  const ROWS = 31; // rows in the longest month; every month gets the same row height
+  const SWIPE = 50; // px a finger must travel, mostly in one direction, to count as a swipe
   const A4 = ['210mm', '297mm']; // short and long side
   const PRINT_MARGIN = '10mm';
   const MIN_MONTH_WIDTH_EM = 13;
@@ -367,7 +379,7 @@
       --maywater-shade: #eeeee8;
       --maywater-accent: #9e1b1b;
       --maywater-range: rgb(158 27 27 / 0.08);
-      --maywater-week: rgb(0 0 0 / 0.06);
+      --maywater-week: rgb(0 0 0 / 0.045);
       /* Up to three projects, from the Okabe-Ito palette (distinct with colour
          blindness): vermillion, blue, bluish green. Bars ≥ 3:1, names ≥ 4.5:1. */
       --maywater-plan: #a33f00;
@@ -390,7 +402,7 @@
         --maywater-shade: #232323;
         --maywater-accent: #d46a6a;
         --maywater-range: rgb(212 106 106 / 0.15);
-        --maywater-week: rgb(255 255 255 / 0.06);
+        --maywater-week: rgb(255 255 255 / 0.045);
         --maywater-plan: #f09a5e;
         --maywater-plan-bar: #e8803a;
         --maywater-plan-2: #6bbcec;
@@ -454,12 +466,13 @@
       box-shadow: 0 4px 16px rgb(0 0 0 / 0.2);
     }
     .panel[hidden], .panel [hidden] { display: none; }
+    .panel .today-action { display: none; } /* phones only: there the nav buttons are hidden */
     .panel h3 { margin: 0 0 0.5em; font-size: 1em; }
     .cals { list-style: none; margin: 0 0 0.75em; padding: 0; }
     .cals li { display: flex; align-items: center; gap: 0.25em; padding: 0.15em 0; }
     .cals label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.4em; cursor: pointer; }
     .cals .cal-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    /* Legend: a ◆ in the project's colour next to a project calendar's name. */
+    /* Legend: a small square in the project's colour next to a project calendar's name. */
     .cals .swatch { flex: none; width: 0.6em; height: 1em; fill: var(--bar); }
     .cals .swatch.none { visibility: hidden; } /* keeps names aligned when some calendars are projects */
     .cals .status { flex: none; font-size: 0.85em; color: var(--maywater-muted); }
@@ -473,12 +486,33 @@
     .panel .message { color: var(--maywater-accent); }
     .panel .hint { margin: 0.75em 0 0; font-size: 0.9em; }
 
+    /* Phones: no buttons — swipe left/right for months, swipe down for the menu,
+       which then also offers "I dag". */
+    @media ${PHONE} {
+      nav > button, nav > .burger { display: none; } /* .burger has its own display rule */
+      nav { margin-bottom: 0; }
+      .panel { position: fixed; top: 0.5em; left: 0.5em; right: 0.5em; width: auto; }
+      .panel .today-action { display: inline-block; }
+      .months { touch-action: pan-y; }
+    }
+
     /* Months */
     .months {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(min(100%, ${MIN_MONTH_WIDTH_EM}em), 1fr));
       gap: 1.5em 1em;
       align-items: start;
+    }
+    /* A phone turned sideways: six months across, text scaled so they fit the width. */
+    /* A phone held upright: rows sized so the whole month fits the screen (set by
+       #fitToViewport); screen only, so printing keeps its own row heights. */
+    @media screen {
+      .months.fit ol > li { height: var(--fit-row); min-height: 0; line-height: var(--fit-row); }
+      .months.fit .note { line-height: var(--fit-row); }
+    }
+    .months.phone-landscape {
+      grid-template-columns: repeat(${PHONE_LANDSCAPE_MONTHS}, minmax(0, 1fr));
+      font-size: min(1em, calc((100vw - 2.5rem) / ${PHONE_LANDSCAPE_MONTHS * MIN_MONTH_WIDTH_EM + PHONE_LANDSCAPE_MONTHS - 1}));
     }
     h2 {
       margin: 0 0 0.25em;
@@ -502,14 +536,15 @@
       min-height: 1.6em;
       line-height: 1.6em;
       /* Keep text clear of the plan lanes along the right edge. */
-      padding-right: calc(var(--plan-lanes, 0) * 0.75em);
+      padding-right: calc(var(--plan-lanes, 0) * 0.5em);
     }
     /* Week numbers: one large, very faint number per week, centred over that
        week's rows and across the column, under the rows (so hidden on grey days
-       off); it never takes the pointer. Partial weeks get a smaller number. */
+       off); it never takes the pointer. A week split with another month keeps its
+       full-week size and is clipped at the month's edge. */
     .days { position: relative; }
     /* Under the rows: the grey of days off covers them, so they show on workdays only. */
-    .weeks { position: absolute; inset: 0; pointer-events: none; z-index: 0; }
+    .weeks { position: absolute; inset: 0; pointer-events: none; z-index: 0; overflow: hidden; } /* clips split weeks */
     .days > ol { position: relative; z-index: 1; background: transparent; }
     .week-mark {
       position: absolute;
@@ -600,8 +635,8 @@
       position: absolute;
       top: 0;
       bottom: 0;
-      right: calc(var(--lane) * 0.75em);
-      width: 0.75em;
+      right: calc(var(--lane) * 0.5em);
+      width: 0.5em;
       z-index: 2; /* the top layer, above the rows */
     }
     .bar::before {
@@ -609,24 +644,24 @@
       position: absolute;
       top: 0;
       bottom: 0;
-      left: 0.15em;
-      width: 0.45em;
+      left: 0.125em;
+      width: 0.25em;
       background: var(--bar);
     }
-    .bar.first::before { top: 0.3em; border-top-left-radius: 0.225em; border-top-right-radius: 0.225em; }
-    .bar.last::before { bottom: 0.3em; border-bottom-left-radius: 0.225em; border-bottom-right-radius: 0.225em; }
-    /* Project colours: --name for names, --bar for bars, symbols and milestone dates. */
-    .bar, .plan-name, li[data-milestone], .swatch { --name: var(--maywater-plan); --bar: var(--maywater-plan-bar); }
-    .p2, li[data-milestone="2"] { --name: var(--maywater-plan-2); --bar: var(--maywater-plan-bar-2); }
-    .p3, li[data-milestone="3"] { --name: var(--maywater-plan-3); --bar: var(--maywater-plan-bar-3); }
+    .bar.first::before { top: 0.3em; border-top-left-radius: 0.125em; border-top-right-radius: 0.125em; }
+    .bar.last::before { bottom: 0.3em; border-bottom-left-radius: 0.125em; border-bottom-right-radius: 0.125em; }
+    /* Project colours: --name for activity and milestone names, --bar for bars and the ▼ / ▶ symbols. */
+    .bar, .plan-name, .swatch { --name: var(--maywater-plan); --bar: var(--maywater-plan-bar); }
+    .p2 { --name: var(--maywater-plan-2); --bar: var(--maywater-plan-bar-2); }
+    .p3 { --name: var(--maywater-plan-3); --bar: var(--maywater-plan-bar-3); }
     .plan-name { color: var(--name); }
-    /* ◆ before a milestone's name, ▼ before an activity's: inline SVG on the same
-       6×10 box (see planSymbol), so the ▼ is exactly the lower half of the ◆.
-       The character itself is kept for copying and screen readers but not shown. */
+    /* ▼ before an activity's name, ▶ (the same triangle turned) before a milestone's:
+       inline SVG on the same 6×10 box (see planSymbol), centred on the capitals'
+       midline. The character itself is kept for copying and screen readers but not shown. */
     .plan-name .symbol { color: var(--bar); }
     .plan-name .symbol svg {
       /* 1.75 × a capital letter's height, 6:10 like one, centred on the
-         capitals' midline; the ▼ is the ◆'s lower half. */
+         capitals' midline. */
       height: 1.28em; /* 1.75 × Verdana's cap height, for browsers without the cap unit */
       height: 1.75cap;
       aspect-ratio: 6 / 10;
@@ -635,7 +670,7 @@
       vertical-align: -0.375cap;
       fill: currentColor;
     }
-    /* Lift the ▼ (the lower half of the box) so its centre is on the midline too. */
+    /* Lift the ▼ (it fills the lower half of the box) so its centre is on the midline too. */
     .plan-name:not(.milestone) .symbol svg { vertical-align: 0.0625cap; }
     .plan-name .symbol .sr {
       position: absolute;
@@ -645,14 +680,12 @@
       clip-path: inset(50%);
       white-space: nowrap;
     }
-    /* Milestones share the bars' colour: the ◆, its name and the date. */
-    .plan-name.milestone,
-    li[data-milestone] .wd,
-    li[data-milestone] .num { color: var(--bar); }
+    /* Activity and milestone names share the darker name colour (readable text,
+       ≥ 4.5:1); the ▼ and ▶ share the bar colour. Dates never change colour. */
 
-    /* Drag from one date number to another: the range is tinted (not grey, which
+    /* Drag from one date box (weekday letter and number) to another: the range is tinted (not grey, which
        means a day off) and a tooltip at the cursor counts its work days. */
-    .num { cursor: crosshair; user-select: none; -webkit-user-select: none; touch-action: none; }
+    .label { cursor: crosshair; user-select: none; -webkit-user-select: none; touch-action: none; }
     .selecting { cursor: crosshair; user-select: none; -webkit-user-select: none; }
     .selecting .tip { display: none !important; }
     li.in-range { background-image: linear-gradient(var(--maywater-range), var(--maywater-range)); }
@@ -685,8 +718,7 @@
     /* Print: the months shown side by side, day rows filling the page height
        and lining up across months. Page size is set by the component (@page). */
     @media print {
-      nav, .tip, .range-tip, .plan, .plan-name { display: none !important; }
-      li[data-milestone] .wd, li[data-milestone] .num { color: var(--maywater-faint); } /* the plan is not printed */
+      nav, .tip, .range-tip { display: none !important; }
       li.in-range, li.in-range.partial .label { background-image: none; }
       :host {
         --maywater-text: #000;
@@ -696,7 +728,7 @@
         --maywater-line: #c4c4c4;
         --maywater-faint: #6e6e6e;
         --maywater-accent: #9e1b1b;
-        --maywater-week: rgb(0 0 0 / 0.04); /* paper shows it stronger than a screen */
+        --maywater-week: rgb(0 0 0 / 0.03); /* paper shows it stronger than a screen */
         print-color-adjust: exact;
         -webkit-print-color-adjust: exact;
       }
@@ -717,7 +749,6 @@
       ol > li {
         box-sizing: border-box;
         min-height: 0;
-        padding-right: 0; /* the plan is not printed */
         /* printable height (set from paper size) minus heading and footer, 31 rows */
         height: calc((var(--print-height, 277mm) - 14mm) / 31);
         line-height: 1;
@@ -754,6 +785,7 @@
         <p class="message" role="status"></p>
         <div class="actions">
           <button type="button" class="grant" data-action="grant" hidden></button>
+          <button type="button" class="today-action" data-action="today"></button>
           <button type="button" class="open" data-action="open"></button>
           <button type="button" class="print" data-action="print"></button>
         </div>
@@ -805,12 +837,12 @@
   }
 
   // Plan symbols as inline SVG on the same 6×10 box (a capital letter's
-  // proportions): ◆ for a milestone, and for an activity ▼, which is exactly the
-  // lower half of the ◆.
-  const SYMBOL_PATHS = { '◆': 'M3 0 6 5 3 10 0 5Z', '▼': 'M0 5H6L3 10Z' };
+  // proportions): ▼ before an activity (6 wide, 5 tall), ▶ for a milestone — the
+  // same triangle turned a quarter turn, centred on the box — and ■ for the ☰ legend.
+  const SYMBOL_PATHS = { '▼': 'M0 5H6L3 10Z', '▶': 'M0.5 2 5.5 5 0.5 8Z', '■': 'M0 2H6V8H0Z' };
   const SVG = 'http://www.w3.org/2000/svg';
 
-  /** <span class="symbol"><svg>…</svg><span class="sr">◆</span></span>: drawn as the shape, read and copied as the character. */
+  /** <span class="symbol"><svg>…</svg><span class="sr">▶</span></span>: drawn as the shape, read and copied as the character. */
   function planSymbol(character) {
     const mark = document.createElement('span');
     mark.className = 'symbol';
@@ -860,6 +892,7 @@
 
     #start = null;
     #autoCount = 1;
+    #phoneLandscape = false;
     #resizeObserver = null;
     // [{ id, handle, file, fileName, visible, status, calendar }]
     // handle: FileSystemFileHandle (remembered) — or file: File (this session only)
@@ -875,10 +908,12 @@
       if (!event.composedPath().includes(this)) this.#toggleMenu(false);
     };
     #onFocus = () => this.reload();
+    #touch = null; // { x, y, atTop, onDate } while a finger is down (phones)
     #printing = false;
     #onBeforePrint = () => { this.#printing = true; };
     #onAfterPrint = () => { this.#printing = false; };
-    // Drag from a date number: { from, to, pointerId } with YYYY-MM-DD keys, or null.
+    #onWindowResize = () => this.#fitToViewport(); // e.g. the address bar showing or hiding
+    // Drag from a date box: { from, to, pointerId } with YYYY-MM-DD keys, or null.
     #range = null;
     #onRangeMove = (event) => this.#moveRange(event);
     #onRangeEnd = (event) => {
@@ -899,7 +934,10 @@
         const action = button.dataset.action;
         if (action === 'previous') this.shift(-1);
         if (action === 'next') this.shift(1);
-        if (action === 'today') this.goToday();
+        if (action === 'today') {
+          this.goToday();
+          if (button.closest('.panel')) this.#toggleMenu(false);
+        }
         if (action === 'menu') this.#toggleMenu();
         if (action === 'open') this.#pickFiles();
         if (action === 'grant') this.#grantAccess();
@@ -926,6 +964,9 @@
         if (this.#range) event.preventDefault();
       });
 
+      this.addEventListener('touchstart', (event) => this.#touchStart(event), { passive: true });
+      this.addEventListener('touchend', (event) => this.#touchEnd(event), { passive: true });
+
       this.shadowRoot.addEventListener('keydown', (event) => {
         if (event.key === 'Escape' && !this.#panel.hidden) {
           this.#toggleMenu(false);
@@ -941,7 +982,16 @@
       window.addEventListener('focus', this.#onFocus);
       window.addEventListener('beforeprint', this.#onBeforePrint);
       window.addEventListener('afterprint', this.#onAfterPrint);
+      window.addEventListener('resize', this.#onWindowResize);
       this.#restore();
+      // Phones: a swipe down at the top opens the menu, so keep the browser's
+      // pull-to-refresh out of the way. Maywater owns its page, as with @page.
+      if (!document.getElementById('maywater-view-touch')) {
+        const touch = document.createElement('style');
+        touch.id = 'maywater-view-touch';
+        touch.textContent = `@media ${PHONE} { html { overscroll-behavior-y: contain; } }`;
+        document.head.appendChild(touch);
+      }
     }
 
     disconnectedCallback() {
@@ -950,6 +1000,7 @@
       window.removeEventListener('focus', this.#onFocus);
       window.removeEventListener('beforeprint', this.#onBeforePrint);
       window.removeEventListener('afterprint', this.#onAfterPrint);
+      window.removeEventListener('resize', this.#onWindowResize);
       this.#endRange();
     }
 
@@ -1147,6 +1198,7 @@
     get monthCount() {
       const value = this.getAttribute('months');
       if (value && value !== 'auto') return Math.min(MAX_MONTHS, Math.max(1, parseInt(value, 10) || 1));
+      if (isPhoneLandscape()) return PHONE_LANDSCAPE_MONTHS;
       return this.#autoCount;
     }
 
@@ -1175,8 +1227,10 @@
       const gap = fontSize; // matches the 1em column gap
       const columnWidth = MIN_MONTH_WIDTH_EM * fontSize;
       const count = Math.max(1, Math.min(MAX_MONTHS, Math.floor((this.clientWidth + gap) / (columnWidth + gap))));
-      if (count !== this.#autoCount) {
+      const phone = isPhoneLandscape();
+      if (count !== this.#autoCount || phone !== this.#phoneLandscape) {
         this.#autoCount = count;
+        this.#phoneLandscape = phone;
         if (!this.hasAttribute('months') || this.getAttribute('months') === 'auto') this.render();
       }
     }
@@ -1205,21 +1259,70 @@
         fragment.appendChild(this.#renderMonth(start.getFullYear(), start.getMonth() + i, lang, t, plan));
       }
       const months = this.shadowRoot.querySelector('.months');
+      const auto = !this.hasAttribute('months') || this.getAttribute('months') === 'auto';
+      months.classList.toggle('phone-landscape', auto && isPhoneLandscape());
       months.style.setProperty('--plan-lanes', plan.lanes);
       months.replaceChildren(fragment);
       if (this.#range) this.#paintRange(); // e.g. calendars re-read mid-drag
+      this.#fitToViewport();
     }
 
-    // --- Work days between two dates (drag from a date number) ---------------
+    /**
+     * On a phone held upright, size the rows so the month fits the visible screen:
+     * the screen height, less the page margin above (taken as the same below), the
+     * nav, the month heading and the work-day total, shared by 31 rows.
+     */
+    #fitToViewport() {
+      const months = this.shadowRoot.querySelector('.months');
+      const fit = isPhonePortrait();
+      months.classList.toggle('fit', fit);
+      const section = months.querySelector('section');
+      const list = section?.querySelector('ol');
+      const screen = window.visualViewport?.height || window.innerHeight;
+      if (!fit || !list || !screen) return;
+      const margin = this.getBoundingClientRect().top + window.scrollY;
+      const nav = this.shadowRoot.querySelector('nav').offsetHeight;
+      const overhead = section.offsetHeight - list.offsetHeight; // heading and total
+      const row = (screen - 2 * margin - nav - overhead) / ROWS;
+      months.style.setProperty('--fit-row', `${Math.max(12, row)}px`);
+    }
+
+    // --- Swipes (phones) -----------------------------------------------------
+
+    #touchStart(event) {
+      this.#touch = null;
+      if (event.touches.length !== 1 || !isPhone()) return;
+      const { clientX: x, clientY: y } = event.touches[0];
+      const onDate = event.composedPath().some((node) => node.classList?.contains('label')); // drag-to-count
+      this.#touch = { x, y, atTop: (window.scrollY || 0) <= 0, onDate };
+    }
+
+    /** Left/right: next/previous month. Down at the top of the page: open the menu; up: close it. */
+    #touchEnd(event) {
+      const start = this.#touch;
+      this.#touch = null;
+      if (!start || start.onDate) return;
+      const { clientX, clientY } = event.changedTouches[0];
+      const dx = clientX - start.x;
+      const dy = clientY - start.y;
+      const horizontal = Math.abs(dx) >= SWIPE && Math.abs(dx) > 1.5 * Math.abs(dy);
+      const vertical = Math.abs(dy) >= SWIPE && Math.abs(dy) > 1.5 * Math.abs(dx);
+      if (horizontal) this.shift(dx < 0 ? 1 : -1);
+      else if (vertical && dy > 0 && start.atTop) this.#toggleMenu(true);
+      else if (vertical && dy < 0 && !this.#panel.hidden) this.#toggleMenu(false);
+    }
+
+    // --- Work days between two dates (drag from a date box) ------------------
 
     #startRange(event) {
       if (event.button !== 0 || event.isPrimary === false) return;
-      const num = event.target.closest?.('.num');
-      const day = num?.closest('li[data-date]');
+      const box = event.target.closest?.('.label'); // the weekday letter and day number
+      const day = box?.closest('li[data-date]');
       if (!day) return;
       event.preventDefault();
       // Touch captures the pointer to where it started; release it so moves report the day under the finger.
-      if (num.hasPointerCapture?.(event.pointerId)) num.releasePointerCapture(event.pointerId);
+      // (The capture sits on the element touched — the letter or the number — not on the box.)
+      if (event.target.hasPointerCapture?.(event.pointerId)) event.target.releasePointerCapture(event.pointerId);
       this.#endRange();
       this.#range = { from: day.dataset.date, to: day.dataset.date, pointerId: event.pointerId };
       this.shadowRoot.querySelector('.months').classList.add('selecting');
@@ -1326,6 +1429,7 @@
       const panel = this.#panel;
       panel.querySelector('h3').textContent = t.menu;
       panel.querySelector('.open').textContent = t.open;
+      panel.querySelector('.today-action').textContent = t.today;
       panel.querySelector('.print').textContent = t.print;
       const grant = panel.querySelector('.grant');
       grant.textContent = t.grant;
@@ -1343,7 +1447,7 @@
         name.title = calendar.fileName;
         const project = this.#projects.findIndex((p) => p.id === calendar.id);
         if (this.#projects.length) {
-          const swatch = planSymbol('◆').querySelector('svg');
+          const swatch = planSymbol('■').querySelector('svg');
           swatch.classList.add('swatch', project >= 0 ? `p${project + 1}` : 'none');
           name.before(swatch);
         }
@@ -1378,7 +1482,10 @@
         const assigned = assignLanes(shown);
         for (const activity of assigned.activities) {
           const dates = `${format.format(activity.start)} – ${format.format(activity.end)}`;
-          const title = `${activity.name ? `${activity.name} · ` : ''}${dates} (${project.name})`;
+          // Hover text on the bar and the ▼ name: work days in the whole activity, both ends included.
+          const count = workingDaysBetween(activity.start, activity.end, this.#days);
+          const workdays = `${count} ${count === 1 ? strings.workday : strings.workdays}`;
+          const title = `${activity.name ? `${activity.name} · ` : ''}${workdays} · ${dates} (${project.name})`;
           const from = activity.start < first ? first : activity.start;
           const to = activity.end > last ? last : activity.end;
           for (let date = from; date <= to; date = addDays(date, 1)) {
@@ -1390,12 +1497,12 @@
               project: index,
             });
           }
-          if (activity.name && activity.start >= first) add(names, toKey(activity.start), { symbol: '▼', text: activity.name, project: index });
+          if (activity.name && activity.start >= first) add(names, toKey(activity.start), { symbol: '▼', text: activity.name, project: index, title });
         }
         lanes += assigned.lanes;
         for (const milestone of project.milestones) {
           if (milestone.start < first || milestone.start > last) continue;
-          add(names, toKey(milestone.start), { symbol: '◆', text: milestone.name, milestone: true, project: index });
+          add(names, toKey(milestone.start), { symbol: '▶', text: milestone.name, milestone: true, project: index });
         }
       });
       return { lanes, bars, names };
@@ -1451,11 +1558,11 @@
         const names = [...new Set(named.map((item) => item.name))].join(' · ');
         const nameElement = li.querySelector('.name');
         nameElement.textContent = names;
-        for (const { symbol, text, milestone, project } of plan.names.get(key) || []) {
+        for (const { symbol, text, milestone, project, title } of plan.names.get(key) || []) {
           const span = document.createElement('span');
+          if (title) span.title = title;
           span.className = milestone ? 'plan-name milestone' : 'plan-name';
           if (project) span.classList.add(`p${project + 1}`);
-          if (milestone && !li.hasAttribute('data-milestone')) li.dataset.milestone = project + 1;
           if (nameElement.textContent) span.append(' · ');
           span.append(planSymbol(symbol));
           if (text) span.append(` ${text}`);
@@ -1484,27 +1591,21 @@
         list.appendChild(li);
       }
 
-      // One faint week number per week (or part of a week) in this month, over its
-      // Monday–Saturday rows so Sundays stay free; a part-week that is only a
-      // Sunday uses that day.
+      // One faint week number per week, over its Monday–Saturday rows so Sundays stay
+      // free. A week split with another month is drawn as if it were whole (its
+      // Monday may lie before the 1st, its Saturday after the last day) and the
+      // month's edges clip it.
       const weeks = section.querySelector('.weeks');
       weeks.style.setProperty('--rows', lastDay);
-      for (let day = 1; day <= lastDay;) {
-        const date = new Date(year, month, day);
-        const count = Math.min(lastDay - day + 1, 8 - (date.getDay() || 7)); // to Sunday or month end
-        let from = day;
-        let to = day + count - 1;
-        const inner = (d) => new Date(year, month, d).getDay() !== 0; // not Sunday
-        while (from <= to && !inner(from)) from++;
-        while (to >= from && !inner(to)) to--;
-        if (from > to) [from, to] = [day, day + count - 1];
+      const firstMonday = 1 - ((first.getDay() + 6) % 7); // may be ≤ 0: in the previous month
+      for (let monday = firstMonday; monday <= lastDay; monday += 7) {
+        if (monday + 5 < 1) continue; // only the Sunday is in this month: nothing to show
         const mark = document.createElement('div');
         mark.className = 'week-mark';
-        mark.style.setProperty('--from', from - 1);
-        mark.style.setProperty('--count', to - from + 1);
-        mark.appendChild(weekNumber(isoWeek(date)));
+        mark.style.setProperty('--from', monday - 1);
+        mark.style.setProperty('--count', 6);
+        mark.appendChild(weekNumber(isoWeek(new Date(year, month, monday))));
         weeks.appendChild(mark);
-        day += count;
       }
 
       const summary = section.querySelector('.summary');

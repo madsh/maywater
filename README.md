@@ -22,19 +22,25 @@ Maywater is inspired by the paper calendars from [Mayland](https://www.mayland.d
 
 Maywater remembers which files you opened. After a browser restart Chrome may ask once for permission to read them again — click **Giv adgang til filerne** in the ☰ menu.
 
+## On a phone
+
+- Upright, Maywater shows one month, fitted to the screen so there's nothing to scroll; turned sideways, six.
+- There are no buttons: **swipe left or right** for the next or previous month, and **swipe down** from the top of the page for the menu, which then also has **I dag**. Swipe up or tap outside to close it.
+- To count work days, press on a date (its weekday letter or number) and drag, as on a computer.
+
 ## Reading the calendar
 
 | You see | Meaning |
 |---|---|
 | Whole row grey | Day off (Sundays, holidays) |
 | Only the day label grey | Partial day off (traditional Saturday, half days) |
-| Large, very faint number | ISO week number, over that week's Monday–Saturday (clear of the dates and Sundays; hidden on grey days off) |
+| Large, very faint number | ISO week number, over that week's Monday–Saturday (clear of the dates and Sundays; hidden on grey days off). A week split between two months is cut off at the month's edge. |
 | Name next to the date | Holiday or observance, e.g. Luciadag |
 | Count under each month | Work days in that month (and how many are left, in the current month) |
 
 Hover over a grey date (or focus it with Tab) to see which calendar made it grey.
 
-To count work days between two dates, press on a date number and drag to the other date, across months if you like. A tooltip next to the pointer shows the number of work days, counting both the first and the last day, and the range is tinted a pale red until you let go (or press Esc).
+To count work days between two dates, press on a date (its weekday letter or number) and drag to the other date, across months if you like. A tooltip next to the pointer shows the number of work days, counting both the first and the last day, and the range is tinted a pale red until you let go (or press Esc).
 
 ## Calendar files
 
@@ -70,13 +76,13 @@ END:VCALENDAR
 
 An all-day event without `CATEGORIES` is part of a project plan:
 
-- If it covers **two or more dates**, it's an **activity**, drawn as a soft red bar down its days along the right edge of the month (on top of everything else), with **▼ Name** on the first day (the ▼ in the bar colour, the name in dark red). Overlapping activities get their own lanes. Hover over a bar to see its name and dates.
-- If it's on a **single date**, it's a **milestone**, shown as **◆ Name** on that day, with the date in the same soft red as the bars.
+- If it covers **two or more dates**, it's an **activity**, drawn as a soft red bar down its days along the right edge of the month (on top of everything else), with **▼ Name** on the first day (the ▼ in the bar colour, the name in dark red). Overlapping activities get their own lanes. Hover over a bar or the ▼ name to see the activity's name, its number of work days (start and end included) and its dates.
+- If it's on a **single date**, it's a **milestone**, shown as **▶ Name** on that day (the activity's ▼ turned a quarter turn): the ▶ in the bar colour, the name in the same darker project colour as activity names. Dates themselves always stay grey.
 - Timed events (meetings) are not part of the plan and are not drawn.
 
 Each calendar file with plan events is a **project**. Up to three projects are shown at once, in the order they're listed in ☰: the first in vermillion, the second in blue, the third in bluish green (the Okabe-Ito colours, which stay distinguishable with colour blindness). ☰ shows each project's colour next to its name. Each project keeps its bars together, the first one along the right edge. A fourth project is not drawn and is marked **maks. 3 projekter** in ☰; hide one of the others to show it. Hovering over a bar also names its project, so colour is never the only cue.
 
-The plan doesn't change the work-day counts, and it's left out when printing. Any planning tool that can export an `.ics` file works. [`calendars/projekt-2028.ics`](calendars/projekt-2028.ics), [`projekt-flytning-2028.ics`](calendars/projekt-flytning-2028.ics) and [`projekt-kampagne-2028.ics`](calendars/projekt-kampagne-2028.ics) are example plans; an activity looks like this:
+The plan doesn't change the work-day counts, and it prints with the rest of the calendar. Any planning tool that can export an `.ics` file works. [`calendars/projekt-2028.ics`](calendars/projekt-2028.ics), [`projekt-flytning-2028.ics`](calendars/projekt-flytning-2028.ics) and [`projekt-kampagne-2028.ics`](calendars/projekt-kampagne-2028.ics) are example plans; an activity looks like this:
 
 ```
 BEGIN:VEVENT
@@ -111,7 +117,7 @@ Maywater is meant to be the only thing on its page (it sets the page's print siz
 | Attribute | Meaning |
 |---|---|
 | `datetime` | First month shown, `YYYY-MM` (default: the current month) |
-| `months` | Number of months shown, or `auto` to fit the width (default) |
+| `months` | Number of months shown, or `auto` to fit the width (default). On a phone, `auto` shows one month upright and six (half a year) when turned sideways |
 | `id` | Views with different ids keep separate calendar lists |
 
 Any element inside with `slot="YYYY-MM-DD"` is shown as a note on that day:
@@ -122,7 +128,7 @@ Any element inside with `slot="YYYY-MM-DD"` is shown as a note on that day:
 </maywater-view>
 ```
 
-Colours can be changed with the CSS custom properties `--maywater-text`, `--maywater-muted`, `--maywater-bg`, `--maywater-line`, `--maywater-faint` (weekday letters, day numbers and holiday names), `--maywater-shade`, `--maywater-accent`, `--maywater-range` (the tint of a dragged range), `--maywater-week` (the week numbers) and `--maywater-plan` / `--maywater-plan-bar` (project 1: activity names / bars and milestones), `--maywater-plan-2` / `--maywater-plan-bar-2` and `--maywater-plan-3` / `--maywater-plan-bar-3` (projects 2 and 3). The full API and design notes are in [docs/architecturedefinition.md](docs/architecturedefinition.md).
+Colours can be changed with the CSS custom properties `--maywater-text`, `--maywater-muted`, `--maywater-bg`, `--maywater-line`, `--maywater-faint` (weekday letters, day numbers and holiday names), `--maywater-shade`, `--maywater-accent`, `--maywater-range` (the tint of a dragged range), `--maywater-week` (the week numbers) and `--maywater-plan` / `--maywater-plan-bar` (project 1: activity and milestone names / bars and ▼ ▶ symbols), `--maywater-plan-2` / `--maywater-plan-bar-2` and `--maywater-plan-3` / `--maywater-plan-bar-3` (projects 2 and 3). The full API and design notes are in [docs/architecturedefinition.md](docs/architecturedefinition.md).
 
 ## Browser support
 

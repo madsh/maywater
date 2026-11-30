@@ -1,4 +1,4 @@
-// Project plan: uncategorised all-day events. Two or more dates → activity (▼ name and a bar), one date → milestone (◆ name).
+// Project plan: uncategorised all-day events. Two or more dates → activity (▼ name and a bar), one date → milestone (▶ name).
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { setupDom, mount, row, readCalendar, fakeHandle } from './dom.js';
@@ -52,7 +52,7 @@ test('assignLanes puts overlapping activities in separate lanes and reuses free 
   assert.equal(lanes, 2);
 });
 
-test('activities are ▼ names and bars with rounded ends, milestones a ◆ with their name', async () => {
+test('activities are ▼ names and bars with rounded ends, milestones a ▶ with their name', async () => {
   const view = await mount({ datetime: '2027-12' }, { calendars: [DK, PLAN] });
   assert.deepEqual(bars(view, '2027-12-01'), [{ lane: 0, first: true, last: false }]);
   assert.deepEqual(bars(view, '2027-12-10'), [{ lane: 0, first: false, last: false }]);
@@ -60,21 +60,21 @@ test('activities are ▼ names and bars with rounded ends, milestones a ◆ with
   assert.deepEqual(bars(view, '2027-12-18'), []);
   assert.equal(nameOf(view, '2027-12-01'), '▼ Forundersøgelse');
   assert.equal(row(view, '2027-12-01').querySelector('.symbol').textContent, '▼');
+  // Hovering the ▼ name (as the bar) counts the activity's work days, start to end.
+  assert.match(row(view, '2027-12-01').querySelector('.plan-name').title, /^Forundersøgelse · 13 arbejdsdage · /);
   assert.equal(row(view, '2027-12-01').querySelector('.symbol svg path').getAttribute('d'), 'M0 5H6L3 10Z');        // lower half…
-  assert.equal(row(view, '2027-12-21').querySelector('.symbol svg path').getAttribute('d'), 'M3 0 6 5 3 10 0 5Z');  // …of the ◆
+  assert.equal(row(view, '2027-12-21').querySelector('.symbol svg path').getAttribute('d'), 'M0.5 2 5.5 5 0.5 8Z'); // the ▼ turned a quarter turn
   assert.equal(nameOf(view, '2027-12-02'), '');
-  assert.equal(nameOf(view, '2027-12-21'), '◆ Beslutning');
+  assert.equal(nameOf(view, '2027-12-21'), '▶ Beslutning');
   assert.ok(row(view, '2027-12-21').querySelector('.milestone'));
-  assert.ok(row(view, '2027-12-21').hasAttribute('data-milestone'));
-  assert.ok(!row(view, '2027-12-01').hasAttribute('data-milestone')); // an activity's first day is not a milestone day
-  assert.match(row(view, '2027-12-05').querySelector('.bar').title, /^Forundersøgelse · 1\. dec\. 2027 – 17\. dec\. 2027 \(Projekt Intranet\)$/);
+  assert.match(row(view, '2027-12-05').querySelector('.bar').title, /^Forundersøgelse · 13 arbejdsdage · 1\. dec\. 2027 – 17\. dec\. 2027 \(Projekt Intranet\)$/);
   view.remove();
 });
 
 test('plan names sit next to holiday names', async () => {
   const plan = fakeHandle('plan.ics', ics(['DTSTART;VALUE=DATE:20271224', 'SUMMARY:Deadline']));
   const view = await mount({ datetime: '2027-12' }, { calendars: [DK, plan] });
-  assert.equal(nameOf(view, '2027-12-24'), 'Juleaften · ◆ Deadline');
+  assert.equal(nameOf(view, '2027-12-24'), 'Juleaften · ▶ Deadline');
   view.remove();
 });
 
@@ -84,7 +84,7 @@ test('lanes are shared across the months shown, and bars continue between months
   assert.deepEqual(bars(view, '2028-01-17'), [{ lane: 0, first: false, last: false }, { lane: 1, first: true, last: false }]);
   assert.deepEqual(bars(view, '2028-01-31'), [{ lane: 1, first: false, last: false }]);
   assert.deepEqual(bars(view, '2028-02-01'), [{ lane: 1, first: false, last: false }]);
-  assert.equal(nameOf(view, '2028-02-11'), '◆ Demo');
+  assert.equal(nameOf(view, '2028-02-11'), '▶ Demo');
   view.remove();
 });
 
@@ -130,8 +130,8 @@ test('up to three projects, each in its own colour and block of lanes', async ()
   assert.deepEqual(barsWithProject(view, '2028-01-06'), [{ lane: 0, project: 1 }, { lane: 1, project: 2 }, { lane: 2, project: 2 }]);
   assert.equal(view.shadowRoot.querySelector('.months').style.getPropertyValue('--plan-lanes'), '4');
   assert.ok(row(view, '2028-01-04').querySelector('.plan-name.p2'));                 // ▼ B1 in project 2's colour
-  assert.equal(row(view, '2028-01-10').dataset.milestone, '1');
-  assert.equal(row(view, '2028-01-11').dataset.milestone, '3');
+  assert.ok(row(view, '2028-01-10').querySelector('.plan-name.milestone:not(.p2):not(.p3)')); // ▶ A-mål, project 1
+  assert.ok(row(view, '2028-01-11').querySelector('.plan-name.milestone.p3'));                 // ▶ C-mål, project 3
   assert.match(row(view, '2028-01-04').querySelector('.bar.p2').title, /\(B\)$/);   // the project is named, not just coloured
   view.remove();
 });
