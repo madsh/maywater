@@ -97,14 +97,6 @@
     return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
   }
 
-  function isoWeek(date) {
-    const copy = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
-    const day = copy.getUTCDay() || 7;
-    copy.setUTCDate(copy.getUTCDate() + 4 - day);
-    const yearStart = new Date(Date.UTC(copy.getUTCFullYear(), 0, 1));
-    return Math.ceil(((copy - yearStart) / 86400000 + 1) / 7);
-  }
-
   function unescapeText(value) {
     return value.replace(/\\([\\;,nN])/g, (_, c) => (c === 'n' || c === 'N' ? '\n' : c));
   }
@@ -291,7 +283,7 @@
   }
 
   globalThis.Maywater = {
-    KINDS, toKey, fromKey, parseMonth, addDays, isoWeek, parseCalendar, indexDays, parseDays, isWorkingDay, workingDays,
+    KINDS, toKey, fromKey, parseMonth, addDays, parseCalendar, indexDays, parseDays, isWorkingDay, workingDays,
     workingDaysBetween, planItems, assignLanes,
   };
 
@@ -340,7 +332,7 @@
 
   const strings = {
     da: {
-      previous: 'Forrige måned', next: 'Næste måned', today: 'I dag', week: 'Uge',
+      previous: 'Forrige måned', next: 'Næste måned', today: 'I dag',
       workday: 'arbejdsdag', workdays: 'arbejdsdage', left: 'tilbage', noData: 'Ingen kalenderdata',
       menu: 'Kalendere', open: 'Åbn .ics-fil…', print: 'Udskriv…', remove: 'Fjern',
       empty: 'Ingen kalendere endnu.',
@@ -351,7 +343,7 @@
       kinds: { 'NON-WORKING': 'Fridag', 'PARTIAL-NON-WORKING': 'Delvis fridag' },
     },
     en: {
-      previous: 'Previous month', next: 'Next month', today: 'Today', week: 'Week',
+      previous: 'Previous month', next: 'Next month', today: 'Today',
       workday: 'work day', workdays: 'work days', left: 'left', noData: 'No calendar data',
       menu: 'Calendars', open: 'Open .ics file…', print: 'Print…', remove: 'Remove',
       empty: 'No calendars yet.',
@@ -370,28 +362,33 @@
 
   const style = `
     :host {
+      /* Tufte-style: warm greys for structure, one accent hue for what you track. */
       --maywater-text: #111;
       --maywater-muted: #555;
-      --maywater-bg: #fff;
-      --maywater-line: #a0a0a0;
-      --maywater-shade: #cfcfcf;
-      --maywater-accent: #b32222;
-      --maywater-range: rgb(47 111 219 / 0.18);
-      --maywater-plan: #4a6a8f;
+      --maywater-bg: #fffff8;
+      --maywater-line: #e2e2dc;
+      --maywater-faint: #8a8a8a;
+      --maywater-shade: #eeeee8;
+      --maywater-accent: #9e1b1b;
+      --maywater-range: rgb(158 27 27 / 0.08);
+      --maywater-plan: #9e1b1b;
+      --maywater-plan-bar: #b86561; /* lighter, less saturated than the names */
       display: block;
       font-family: Verdana, Geneva, sans-serif;
       color: var(--maywater-text);
     }
     @media (prefers-color-scheme: dark) {
       :host {
-        --maywater-text: #e8e8e8;
+        --maywater-text: #ddd;
         --maywater-muted: #aaa;
-        --maywater-bg: #1b1b1b;
-        --maywater-line: #555;
-        --maywater-shade: #3a3a3a;
-        --maywater-accent: #ff6b6b;
-        --maywater-range: rgb(120 160 255 / 0.25);
-        --maywater-plan: #8fb0d8;
+        --maywater-bg: #161616;
+        --maywater-line: #2e2e2e;
+        --maywater-faint: #7a7a7a;
+        --maywater-shade: #232323;
+        --maywater-accent: #d46a6a;
+        --maywater-range: rgb(212 106 106 / 0.15);
+        --maywater-plan: #d46a6a;
+        --maywater-plan-bar: #a8605c;
       }
     }
     :host([hidden]) { display: none; }
@@ -482,24 +479,34 @@
       list-style: none;
       margin: 0;
       padding: 0;
-      border: 1px solid var(--maywater-line);
-      border-bottom: 0;
       background: var(--maywater-bg);
     }
+    /* Little ink: no box, no column divider and no week numbers; one hairline
+       above each week (Mondays). Every row reserves the line, so all rows are
+       the same height and line up across months. */
     ol > li {
       position: relative;
       display: flex;
       align-items: stretch;
       min-height: 1.6em;
       line-height: 1.6em;
-      border-bottom: 1px solid var(--maywater-line);
+      border-top: 1px solid transparent;
+    }
+    ol > li[data-week-start]::before {
+      content: '';
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: -1px;
+      height: 1px;
+      z-index: 1; /* under the plan bars */
+      background: var(--maywater-line);
     }
     .label {
       display: flex;
       flex: none;
       width: 3.2em;
       padding: 0 0.3em;
-      border-right: 1px solid var(--maywater-line);
     }
     .wd { flex: 1; text-decoration: none; }
     .num { text-align: right; }
@@ -514,13 +521,7 @@
       text-overflow: ellipsis;
     }
     .note ::slotted(*) { color: var(--maywater-muted); margin-left: 0.4em; }
-    .week {
-      flex: none;
-      width: 1.4em; /* the same on every row, so plan lanes line up */
-      padding: 0 0.4em;
-      text-align: right;
-      font-weight: bold;
-    }
+    .wd, .num, .name { color: var(--maywater-faint); }
 
     /* PARTIAL-NON-WORKING: only the day label is shaded. */
     .partial .label { background: var(--maywater-shade); }
@@ -536,7 +537,7 @@
       position: absolute;
       left: 0;
       top: 100%;
-      z-index: 2;
+      z-index: 3; /* above the plan bars */
       width: max-content;
       max-width: 20em;
       padding: 0.4em 0.6em;
@@ -555,20 +556,22 @@
     .tip ul { margin: 0; padding: 0 0 0 1em; }
     .tip .src { color: var(--maywater-muted); }
 
-    /* Project plan: one lane per overlapping activity, between the note and the
-       week number. A bar runs down an activity's days with rounded ends. */
+    /* Project plan: one lane per overlapping activity, from the right edge of the
+       column leftwards. A bar runs down an activity's days with rounded ends. */
     .plan {
-      position: relative;
-      flex: none;
-      width: calc(var(--plan-lanes, 0) * 0.6em);
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      right: 0.1em;
+      width: 0;
     }
     .bar {
       position: absolute;
-      top: 0;
-      bottom: -1px; /* over the row border, so the bar is unbroken */
-      left: calc(var(--lane) * 0.6em);
-      width: 0.6em;
-      z-index: 1;
+      top: -1px; /* fill the row's top line, so the bar is unbroken */
+      bottom: 0;
+      right: calc(var(--lane) * 0.75em);
+      width: 0.75em;
+      z-index: 2; /* the top layer, above the week lines */
     }
     .bar::before {
       content: '';
@@ -576,13 +579,16 @@
       top: 0;
       bottom: 0;
       left: 0.15em;
-      width: 0.3em;
-      background: var(--maywater-plan);
+      width: 0.45em;
+      background: var(--maywater-plan-bar);
     }
-    .bar.first::before { top: 0.3em; border-top-left-radius: 0.15em; border-top-right-radius: 0.15em; }
-    .bar.last { bottom: 0; }
-    .bar.last::before { bottom: 0.3em; border-bottom-left-radius: 0.15em; border-bottom-right-radius: 0.15em; }
-    .milestone { color: var(--maywater-plan); }
+    .bar.first::before { top: 0.3em; border-top-left-radius: 0.225em; border-top-right-radius: 0.225em; }
+    .bar.last::before { bottom: 0.3em; border-bottom-left-radius: 0.225em; border-bottom-right-radius: 0.225em; }
+    .plan-name { color: var(--maywater-plan); }
+    /* Milestones share the bars' colour: the ◆, its name and the date. */
+    .plan-name.milestone,
+    li[data-milestone] .wd,
+    li[data-milestone] .num { color: var(--maywater-plan-bar); }
 
     /* Drag from one date number to another: the range is tinted (not grey, which
        means a day off) and a tooltip at the cursor counts its work days. */
@@ -625,9 +631,10 @@
         --maywater-text: #000;
         --maywater-muted: #444;
         --maywater-bg: #fff;
-        --maywater-shade: #d6d6d6;
-        --maywater-line: #888;
-        --maywater-accent: #b32222;
+        --maywater-shade: #e4e4e4;
+        --maywater-line: #c4c4c4;
+        --maywater-faint: #6e6e6e;
+        --maywater-accent: #9e1b1b;
         print-color-adjust: exact;
         -webkit-print-color-adjust: exact;
       }
@@ -653,7 +660,7 @@
         line-height: 1;
         font-size: clamp(6pt, 5cqi, 12pt);
       }
-      .label, .note, .week { display: flex; align-items: center; }
+      .label, .note { display: flex; align-items: center; }
       .note { line-height: 1; }
       .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.3; }
       .today .label { box-shadow: none; font-weight: inherit; }
@@ -709,7 +716,6 @@
       <span class="label"><abbr class="wd"></abbr><time class="num"></time></span>
       <span class="note"><span class="name"></span><slot></slot></span>
       <span class="plan"></span>
-      <span class="week"></span>
     </li>
   `;
 
@@ -1333,6 +1339,7 @@
         for (const { text, milestone } of plan.names.get(key) || []) {
           const span = document.createElement('span');
           span.className = milestone ? 'plan-name milestone' : 'plan-name';
+          if (milestone) li.dataset.milestone = '';
           span.textContent = nameElement.textContent ? ` · ${text}` : text;
           nameElement.appendChild(span);
         }
@@ -1354,12 +1361,7 @@
 
         li.querySelector('slot').name = key;
 
-        if (date.getDay() === 1) {
-          const week = li.querySelector('.week');
-          const number = isoWeek(date);
-          week.textContent = number;
-          week.title = `${t.week} ${number}`;
-        }
+        if (date.getDay() === 1) li.dataset.weekStart = ''; // hairline above each week
 
         list.appendChild(li);
       }

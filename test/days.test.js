@@ -8,6 +8,14 @@ const KONTOR = 'kontor-2027-12.ics';
 
 before(setupDom);
 
+test('Mondays start a week (a hairline), and no week numbers are shown', async () => {
+  const view = await mount({ datetime: '2027-12' });
+  const starts = [...view.shadowRoot.querySelectorAll('li[data-week-start]')].map((li) => li.dataset.date);
+  assert.deepEqual(starts, ['2027-12-06', '2027-12-13', '2027-12-20', '2027-12-27']);
+  assert.equal(view.shadowRoot.querySelector('.week'), null);
+  view.remove();
+});
+
 test('NON-WORKING shades the whole row, PARTIAL-NON-WORKING only the label', async () => {
   const view = await mount({ datetime: '2027-12' }, { calendars: [DK] });
   assert.ok(row(view, '2027-12-05').classList.contains('off'));          // Sunday

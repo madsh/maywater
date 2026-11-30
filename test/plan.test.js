@@ -62,6 +62,8 @@ test('activities are bars with rounded ends, milestones a ◆ with their name', 
   assert.equal(nameOf(view, '2027-12-02'), '');
   assert.equal(nameOf(view, '2027-12-21'), '◆ Beslutning');
   assert.ok(row(view, '2027-12-21').querySelector('.milestone'));
+  assert.ok(row(view, '2027-12-21').hasAttribute('data-milestone'));
+  assert.ok(!row(view, '2027-12-01').hasAttribute('data-milestone')); // an activity's first day is not a milestone day
   assert.match(row(view, '2027-12-05').querySelector('.bar').title, /^Forundersøgelse · 1\. dec\. 2027 – 17\. dec\. 2027$/);
   view.remove();
 });

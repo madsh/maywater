@@ -1,10 +1,10 @@
 # Maywater
 
-A month calendar in the traditional Danish layout — one column per month, one row per day, week numbers on Mondays, and greyed-out days off — as a single, dependency-free web component that runs straight from your disk.
+A month calendar in the traditional Danish layout — one column per month, one row per day, a hairline at the start of each week, and greyed-out days off — as a single, dependency-free web component that runs straight from your disk.
 
 Maywater is inspired by the paper calendars from [Mayland](https://www.mayland.dk/), the Danish calendar brand — the name is a play on theirs. If you like this layout on paper, [their calendars are in the Mayland webshop](https://www.mayland.dk/collections/kalendere-1). Maywater is an independent hobby project, not affiliated with or endorsed by Mayland. Mayland® is a registered trademark of Mayland-Burde A/S.
 
-[![Three months in Maywater: weekends and holidays shaded, week numbers on Mondays, holiday names and a work-day count under each month](docs/screenshot.png)](https://madsh.github.io/maywater/)
+[![Three months in Maywater: weekends and holidays shaded, holiday names, a project plan with activity bars and milestones, and a work-day count under each month](docs/screenshot.png)](https://madsh.github.io/maywater/)
 
 **[Try it in your browser →](https://madsh.github.io/maywater/)** It opens with the Danish 2027–2036 calendar and an example project plan loaded. Add more from the ☰ menu; there are example files in [`calendars/`](calendars/).
 
@@ -28,13 +28,13 @@ Maywater remembers which files you opened. After a browser restart Chrome may as
 |---|---|
 | Whole row grey | Day off (Sundays, holidays) |
 | Only the day label grey | Partial day off (traditional Saturday, half days) |
-| Bold number on the right | ISO week number, on Mondays |
+| Hairline above a day | A new week starts (Monday) |
 | Name next to the date | Holiday or observance, e.g. Luciadag |
 | Count under each month | Work days in that month (and how many are left, in the current month) |
 
 Hover over a grey date (or focus it with Tab) to see which calendar made it grey.
 
-To count work days between two dates, press on a date number and drag to the other date, across months if you like. A tooltip next to the pointer shows the number of work days, counting both the first and the last day, and the range is tinted blue until you let go (or press Esc).
+To count work days between two dates, press on a date number and drag to the other date, across months if you like. A tooltip next to the pointer shows the number of work days, counting both the first and the last day, and the range is tinted a pale red until you let go (or press Esc).
 
 ## Calendar files
 
@@ -70,8 +70,8 @@ END:VCALENDAR
 
 An all-day event without `CATEGORIES` is part of a project plan:
 
-- If it covers **two or more dates**, it's an **activity**, drawn as a bar down its days at the right of the month, with its name on the first day. Overlapping activities get their own lanes. Hover over a bar to see its name and dates.
-- If it's on a **single date**, it's a **milestone**, shown as **◆ Name** on that day.
+- If it covers **two or more dates**, it's an **activity**, drawn as a soft red bar down its days along the right edge of the month (on top of everything else), with its name in dark red on the first day. Overlapping activities get their own lanes. Hover over a bar to see its name and dates.
+- If it's on a **single date**, it's a **milestone**, shown as **◆ Name** on that day, with the date in the same soft red as the bars.
 - Timed events (meetings) are not part of the plan and are not drawn.
 
 The plan doesn't change the work-day counts, and it's left out when printing. Any planning tool that can export an `.ics` file works; [`calendars/projekt-2028.ics`](calendars/projekt-2028.ics) is an example plan:
@@ -121,7 +121,7 @@ Any element inside with `slot="YYYY-MM-DD"` is shown as a note on that day:
 </maywater-view>
 ```
 
-Colours can be changed with the CSS custom properties `--maywater-text`, `--maywater-muted`, `--maywater-bg`, `--maywater-line`, `--maywater-shade`, `--maywater-accent`, `--maywater-range` (the tint of a dragged range) and `--maywater-plan` (plan bars and milestones). The full API and design notes are in [docs/architecturedefinition.md](docs/architecturedefinition.md).
+Colours can be changed with the CSS custom properties `--maywater-text`, `--maywater-muted`, `--maywater-bg`, `--maywater-line`, `--maywater-faint` (weekday letters, day numbers and holiday names), `--maywater-shade`, `--maywater-accent`, `--maywater-range` (the tint of a dragged range) and `--maywater-plan` (activity names), `--maywater-plan-bar` (plan bars and milestones). The full API and design notes are in [docs/architecturedefinition.md](docs/architecturedefinition.md).
 
 ## Browser support
 

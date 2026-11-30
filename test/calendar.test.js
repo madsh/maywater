@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 // maywater-view.js is a classic script. Outside a browser it only defines globalThis.Maywater.
 vm.runInThisContext(readFileSync(new URL('../maywater-view.js', import.meta.url), 'utf8'));
-const { isoWeek, parseMonth, parseCalendar, indexDays, parseDays, workingDays, isWorkingDay } = globalThis.Maywater;
+const { parseMonth, parseCalendar, indexDays, parseDays, workingDays, isWorkingDay } = globalThis.Maywater;
 
 // Test copies, so the examples in calendars/ can be edited freely.
 const read = (name) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
@@ -22,13 +22,6 @@ function day(days, key) {
 
 const ics = (...lines) => ['BEGIN:VCALENDAR', ...lines, 'END:VCALENDAR'].join('\r\n');
 const event = (...lines) => ['BEGIN:VEVENT', ...lines, 'END:VEVENT'].join('\r\n');
-
-test('ISO week numbers', () => {
-  assert.equal(isoWeek(new Date(2026, 0, 1)), 1);
-  assert.equal(isoWeek(new Date(2027, 0, 1)), 53); // Friday belongs to 2026-W53
-  assert.equal(isoWeek(new Date(2027, 11, 13)), 50);
-  assert.equal(isoWeek(new Date(2024, 11, 30)), 1);
-});
 
 test('parseMonth is local, not UTC', () => {
   const d = parseMonth('2027-03-01');

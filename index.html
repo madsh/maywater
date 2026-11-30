@@ -9,12 +9,15 @@
     body {
       margin: 0;
       padding: 16px;
-      background: Canvas;
-      color: CanvasText;
+      background: #fffff8; /* same warm off-white as the calendar */
+      color: #111;
       font-family: Verdana, Geneva, sans-serif;
     }
+    @media (prefers-color-scheme: dark) {
+      body { background: #161616; color: #ddd; }
+    }
     main { max-width: 90rem; margin: 0 auto; }
-    @media print { body { padding: 0; } }
+    @media print { body { padding: 0; background: #fff; } }
   </style>
   <script src="maywater-view.js" defer></script>
 </head>
