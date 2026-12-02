@@ -594,7 +594,14 @@
     .off { background: var(--maywater-shade); }
     /* Close the hairline seam a PDF viewer may draw between two grey rows. */
     .off:has(+ .off) { box-shadow: 0 1px 0 var(--maywater-shade); }
-    .today .label { box-shadow: inset 0.25em 0 0 var(--maywater-accent); font-weight: bold; }
+    /* Today: the whole row inverted (black with white text; the reverse in dark mode).
+       Symbols and bars keep their project colour. Not printed. */
+    @media screen {
+      li.today { background: var(--maywater-text); }
+      li.today.in-range { background-color: var(--maywater-muted); }
+      li.today .label { background: none; }
+      li.today :is(.wd, .num, .note, .name, .plan-name), li.today .note ::slotted(*) { color: var(--maywater-bg); }
+    }
 
     /* Source tooltip on shaded dates */
     .label[tabindex] { cursor: help; }
@@ -759,7 +766,6 @@
       .weeks { font-size: clamp(6pt, 5cqi, 12pt); } /* as the rows, so the week numbers clear the dates */
       .note { line-height: 1; }
       .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.3; }
-      .today .label { box-shadow: none; font-weight: inherit; }
       .summary {
         height: 5mm;
         margin: 0;

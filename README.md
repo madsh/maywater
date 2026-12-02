@@ -36,6 +36,7 @@ Maywater remembers which files you opened. After a browser restart Chrome may as
 | Only the day label grey | Partial day off (traditional Saturday, half days) |
 | Large, very faint number | ISO week number, over that week's Monday–Saturday (clear of the dates and Sundays; hidden on grey days off). A week split between two months is cut off at the month's edge. |
 | Name next to the date | Holiday or observance, e.g. Luciadag |
+| Black row with white text | Today |
 | Count under each month | Work days in that month (and how many are left, in the current month) |
 
 Hover over a grey date (or focus it with Tab) to see which calendar made it grey.
