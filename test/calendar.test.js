@@ -5,13 +5,13 @@ import vm from 'node:vm';
 
 // maywater-view.js is a classic script. Outside a browser it only defines globalThis.Maywater.
 vm.runInThisContext(readFileSync(new URL('../maywater-view.js', import.meta.url), 'utf8'));
-const { parseMonth, parseCalendar, combineCalendars, parseDays, workingDays, isWorkingDay } = globalThis.Maywater;
+const { parseMonth, parseCalendar, createWallCalendar, parseDays, workingDays, isWorkingDay } = globalThis.Maywater;
 
 // Test copies, so the examples in calendars/ can be edited freely.
 const read = (name) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
 const dk = parseCalendar(read('dk-2027-12.ics'));
 const kontor = parseCalendar(read('kontor-2027-12.ics'));
-const december = combineCalendars([dk]);
+const december = createWallCalendar([dk]);
 
 /** Compact view of a day entry: its kind and "name (calendar)" per item. */
 function day(days, key) {
@@ -45,7 +45,7 @@ test('example files: calendar names and days', () => {
 });
 
 test('overlay: office calendar adds a partial day off on Friday 17th', () => {
-  const both = combineCalendars([dk, kontor]);
+  const both = createWallCalendar([dk, kontor]);
   assert.deepEqual(day(both, '2027-12-17'), {
     kind: 'PARTIAL-NON-WORKING',
     items: ['PARTIAL-NON-WORKING:Julefrokost@Kontoret'],
@@ -58,9 +58,19 @@ test('overlay: the strictest kind wins and every source is kept', () => {
   const a = { name: 'A', events: parseCalendar(ics(event('DTSTART;VALUE=DATE:20271224', 'CATEGORIES:PARTIAL-NON-WORKING', 'SUMMARY:Halv dag'))).events };
   const b = { name: 'B', events: parseCalendar(ics(event('DTSTART;VALUE=DATE:20271224', 'CATEGORIES:NON-WORKING', 'SUMMARY:Lukket'))).events };
   const expected = ['PARTIAL-NON-WORKING:Halv dag@A', 'NON-WORKING:Lukket@B'];
-  assert.deepEqual(day(combineCalendars([a, b]), '2027-12-24'), { kind: 'NON-WORKING', items: expected });
+  assert.deepEqual(day(createWallCalendar([a, b]), '2027-12-24'), { kind: 'NON-WORKING', items: expected });
   // Order of calendars changes item order, never the kind.
-  assert.equal(combineCalendars([b, a]).get('2027-12-24').kind, 'NON-WORKING');
+  assert.equal(createWallCalendar([b, a]).get('2027-12-24').kind, 'NON-WORKING');
+});
+
+test('the wall calendar has only what would be preprinted: no plans or meetings', () => {
+  const days = parseDays(ics(
+    event('DTSTART;VALUE=DATE:20271224', 'CATEGORIES:NON-WORKING', 'SUMMARY:Juleaften'),
+    event('DTSTART;VALUE=DATE:20271220', 'DTEND;VALUE=DATE:20271229', 'SUMMARY:Planlægning'),
+    event('DTSTART:20271224T090000', 'SUMMARY:Møde'),
+  ));
+  assert.deepEqual([...days.keys()], ['2027-12-24']);
+  assert.deepEqual(day(days, '2027-12-24').items, ['NON-WORKING:Juleaften@']);
 });
 
 test('parser: CRLF or LF, folded lines, escapes, parameters', () => {
@@ -87,15 +97,14 @@ test('parser: CRLF or LF, folded lines, escapes, parameters', () => {
 });
 
 test('parser: unknown categories give a plain event; no date, cancelled or recurring is skipped', () => {
-  const days = parseDays(ics(
+  const { events } = parseCalendar(ics(
     event('DTSTART;VALUE=DATE:20270101', 'CATEGORIES:PARTY', 'SUMMARY:Fest'),
     event('SUMMARY:No date', 'CATEGORIES:NON-WORKING'),
     event('DTSTART;VALUE=DATE:20270102', 'STATUS:CANCELLED', 'CATEGORIES:NON-WORKING'),
     event('DTSTART;VALUE=DATE:20270104', 'RRULE:FREQ=WEEKLY', 'CATEGORIES:NON-WORKING', 'SUMMARY:Hver mandag'),
     event('DTSTART;VALUE=DATE:20270105', 'RDATE;VALUE=DATE:20270112', 'SUMMARY:To tirsdage'),
   ));
-  assert.deepEqual(day(days, '2027-01-01'), { kind: null, items: ['null:Fest@'] });
-  assert.equal(days.size, 1);
+  assert.deepEqual(events.map(({ name, kind }) => [name, kind]), [['Fest', null]]);
 });
 
 test('parser: timed and multi-day events', () => {
@@ -105,7 +114,8 @@ test('parser: timed and multi-day events', () => {
     event('DTSTART:20271220T220000', 'DTEND:20271221T000000', 'SUMMARY:Til midnat'),
     event('DTSTART;VALUE=DATE:20271201', 'BEGIN:VALARM', 'TRIGGER:-PT15M', 'SUMMARY:Alarm text', 'END:VALARM', 'SUMMARY:Med alarm'),
   ));
-  const days = combineCalendars([{ name: 'P', events }]);
+  // Give them a kind, so they are on the wall calendar.
+  const days = createWallCalendar([{ name: 'P', events: events.map((e) => ({ ...e, kind: 'OBSERVANCE' })) }]);
   assert.deepEqual(days.get('2027-12-08').items.map((i) => [i.name, i.time]), [['Projektmøde', '09:30']]);
   assert.ok(days.has('2027-12-15') && days.has('2027-12-16'));
   assert.ok(!days.has('2027-12-17'), 'DTEND date is exclusive');

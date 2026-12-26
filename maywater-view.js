@@ -67,11 +67,12 @@
   // ---------------------------------------------------------------------------
   // Calendar data: pure functions, no DOM. Exposed as globalThis.Maywater.
   //
-  // Countries, organisations and people work differently: they have different
-  // holidays, weekends and days off. So Maywater has no built-in rules about
-  // which days are work days or how a day is shaded, not even for weekends.
-  // All of that comes from .ics files, which anyone can write, share and combine:
-  // for example one for the country, one for the office and one of your own.
+  // A wall calendar from the shop comes with days off and holidays printed on it.
+  // But countries, organisations and people work differently, and one print can't
+  // suit them all. So Maywater has no built-in rules about which days are work days
+  // or how a day is shaded, not even for weekends. All of that comes from .ics
+  // files, which anyone can write, share and combine: for example one for the
+  // country, one for the office and one of your own.
   //
   // A day is drawn in one of four styles, and the style follows how it counts:
   //
@@ -88,17 +89,12 @@
   // about a month, there is no total, since every day would count as a work day.
   // ---------------------------------------------------------------------------
 
-  // --- Combining calendars ---------------------------------------------------
+  // --- The wall calendar -----------------------------------------------------
 
   // The kind of a day gives it its style, and decides if it counts as a work day.
-  // When calendars disagree, the strictest wins. Strictest first:
-  //
-  //   NON-WORKING           fully shaded
-  //   PARTIAL-NON-WORKING   half shaded
-  //   OBSERVANCE            open, named
-  //   null (no kind)        open
-  //
-  // Shading: DAY_CLASS. Counting: isWorkingDay.
+  // An event or a day can have several categories. The first one in STYLED_CATEGORIES
+  // wins and becomes its kind. Any other category is ignored, and a day without a
+  // kind is open and a work day.
   //
   // The .ics file decides the kind, through the CATEGORIES line of each event:
   //
@@ -110,47 +106,60 @@
   //
   // Without one of these categories an event has no kind: all-day events then form
   // the project plan (see planItems), and timed events are not drawn.
-  const KINDS = ['NON-WORKING', 'PARTIAL-NON-WORKING', 'OBSERVANCE'];
 
-  const MAX_EVENT_DAYS = 366; // longer events are cut off, so a wrong year can't fill the calendar
+  // The order matters: the first one wins. `style` is the CSS class of the day's row.
+  const STYLED_CATEGORIES = {
+    'NON-WORKING': { style: 'off', workday: false }, // fully shaded
+    'PARTIAL-NON-WORKING': { style: 'partial', workday: false }, // half shaded
+    OBSERVANCE: { style: null, workday: true }, // open, named
+  };
 
   /**
-   * Merge calendars ({ name, events }) into a Map of YYYY-MM-DD → { kind, items }.
-   * `kind` is the strictest kind any calendar gives the day; `items` lists every
-   * event touching the day as { name, time, kind, calendar, order }, sorted by
-   * `order` (the calendar's place in the list) and then by time.
+   * What used to be preprinted on a wall calendar from the shop: days off, holidays
+   * and other special days, here taken from calendars ({ name, events }) instead.
+   * Your own plans are what you would write on it afterwards; see planItems.
+   *
+   * Returns a Map of YYYY-MM-DD → { kind, items } with only the special days in it.
+   * `kind` is the strictest kind any calendar gives the day; `items` lists the events
+   * behind it as { name, time, kind, calendar, order }, sorted by `order` (the
+   * calendar's place in the list) and then by time.
    */
-  function combineCalendars(calendars) {
+  function createWallCalendar(calendars) {
     const days = new Map();
+
+    // Put every event on each of the days it touches.
     for (const [order, calendar] of calendars.entries()) {
       for (const { start, end, time, kind, name } of calendar.events) {
-        if (!kind && !name) continue; // nothing to show
-        const limit = addDays(start, MAX_EVENT_DAYS - 1);
-        for (const date of datesBetween(start, end < limit ? end : limit)) {
+        if (!kind) continue; // a plan or a meeting: not preprinted
+
+        // An event covers at most 366 days, a full leap year. A typing mistake in the end
+        // date, such as 9227 for 2027, would otherwise add millions of days and make the
+        // page slow, as calendars are read again each time the window gets focus.
+        const limit = addDays(start, 365);
+        const last = end < limit ? end : limit;
+        for (const date of datesBetween(start, last)) {
           const key = toKey(date);
           if (!days.has(key)) days.set(key, { kind: null, items: [] });
-          const startsToday = date === start;
+          const startsToday = date === start; // the time only belongs on the first day
           days.get(key).items.push({
             name, time: startsToday ? time : null, kind, calendar: calendar.name || '', order,
           });
         }
       }
     }
+
+    // Now that all calendars are in, settle each day: one kind, and its events in order.
     for (const day of days.values()) {
-      day.kind = strictestKind(day.items.map((item) => item.kind));
+      day.kind = Object.keys(STYLED_CATEGORIES).find((category) => day.items.some((item) => item.kind === category));
       day.items.sort((a, b) => a.order - b.order || (a.time || '').localeCompare(b.time || ''));
     }
-    return days;
-  }
 
-  /** The kind a day gets when its events have several: the strictest, or null if none has any. See KINDS. */
-  function strictestKind(kinds) {
-    return KINDS.find((kind) => kinds.includes(kind)) || null;
+    return days;
   }
 
   /** The days of a single .ics text. */
   function parseDays(text) {
-    return combineCalendars([parseCalendar(text)]);
+    return createWallCalendar([parseCalendar(text)]);
   }
 
   // --- Dates (always local) --------------------------------------------------
@@ -242,10 +251,10 @@
     return last < start.day ? start.day : last;
   }
 
-  /** The value of CATEGORIES (one or more, separated by commas) → the strictest kind in it, or null. See KINDS. */
+  /** An event's CATEGORIES line, such as "OBSERVANCE,NON-WORKING" → its kind, or null. */
   function parseKind(categories) {
     const names = categories.split(',').map((name) => name.trim().toUpperCase());
-    return strictestKind(names);
+    return Object.keys(STYLED_CATEGORIES).find((category) => names.includes(category)) ?? null;
   }
 
   /** The properties of one VEVENT → an event, or null if it is not shown. */
@@ -268,7 +277,7 @@
   /**
    * The text of an .ics file → { name, events }. Each event is
    * { start, end, time, allDay, kind, name }: first and last day (both included),
-   * "HH:MM" or null, and one of KINDS or null.
+   * "HH:MM" or null, and a key of STYLED_CATEGORIES or null.
    */
   function parseCalendar(text) {
     const calendar = { name: '', events: [] };
@@ -301,7 +310,7 @@
   /** Only calendars make days off: without one, even a Sunday is a work day. */
   function isWorkingDay(date, days) {
     const kind = days.get(toKey(date))?.kind;
-    return kind !== 'NON-WORKING' && kind !== 'PARTIAL-NON-WORKING';
+    return STYLED_CATEGORIES[kind]?.workday ?? true;
   }
 
   /**
@@ -310,7 +319,7 @@
    */
   function workingDays(year, month, days, from) {
     const dates = [...datesBetween(new Date(year, month, 1), new Date(year, month + 1, 0))];
-    if (!dates.some((date) => days.get(toKey(date))?.kind)) return null;
+    if (!dates.some((date) => days.has(toKey(date)))) return null;
 
     const workdays = dates.filter((date) => isWorkingDay(date, days));
     const remaining = from ? workdays.filter((date) => date >= from) : [];
@@ -363,8 +372,8 @@
   }
 
   globalThis.Maywater = {
-    KINDS, toKey, fromKey, parseMonth, addDays, isoWeek, parseCalendar, combineCalendars, parseDays, isWorkingDay,
-    workingDays, workingDaysBetween, planItems, assignLanes,
+    STYLED_CATEGORIES, toKey, fromKey, parseMonth, addDays, isoWeek, parseCalendar, createWallCalendar,
+    parseDays, isWorkingDay, workingDays, workingDaysBetween, planItems, assignLanes,
   };
 
   if (typeof customElements === 'undefined') return; // e.g. Node: data functions only
@@ -432,10 +441,6 @@
     dateNoYear: new Intl.DateTimeFormat(LANG, { day: 'numeric', month: 'short' }),
     fullDate: new Intl.DateTimeFormat(LANG, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }),
   };
-
-  // How a day is drawn, by its kind: grey all the way across, or only the date box.
-  // An observance only shows its name.
-  const DAY_CLASS = { 'NON-WORKING': 'off', 'PARTIAL-NON-WORKING': 'partial' };
 
   const MAX_MONTHS = 12;
   const MAX_PROJECTS = 3;
@@ -1422,7 +1427,7 @@
       const shown = this.#records
         .filter((record) => record.visible && record.calendar)
         .map(({ id, calendar, fileName }) => ({ id, name: calendar.name || fileName, events: calendar.events }));
-      this.#days = combineCalendars(shown);
+      this.#days = createWallCalendar(shown);
 
       const projects = shown
         .map((calendar) => ({ id: calendar.id, name: calendar.name, ...planItems([calendar]) }))
@@ -1622,7 +1627,8 @@
 
       const row = fromTemplate(dayTemplate);
       row.dataset.date = key;
-      if (DAY_CLASS[kind]) row.classList.add(DAY_CLASS[kind]);
+      const dayStyle = STYLED_CATEGORIES[kind]?.style;
+      if (dayStyle) row.classList.add(dayStyle);
       if (key === toKey(new Date())) {
         row.classList.add('today');
         row.setAttribute('aria-current', 'date');
@@ -1645,7 +1651,7 @@
 
     /** Next to the date: holiday names first, then activities (▼) and milestones (▶) that start here. */
     #renderNames(row, items, planNames) {
-      const holidays = items.filter((item) => item.kind && item.name).map((item) => item.name);
+      const holidays = items.map((item) => item.name).filter(Boolean);
       const names = row.querySelector('.name');
       names.textContent = [...new Set(holidays)].join(' · ');
 
@@ -1897,7 +1903,7 @@
       }
 
       const tip = this.shadowRoot.querySelector('.range-tip');
-      const hasData = [...this.#days.values()].some((entry) => entry.kind);
+      const hasData = this.#days.size > 0;
       const count = workingDaysBetween(fromKey(first), fromKey(last), this.#days);
       tip.querySelector('strong').textContent = hasData ? workdaysText(count) : strings.noData;
 
