@@ -1706,7 +1706,6 @@
 
     /* The styles of STYLED_CATEGORIES: fully shaded, and half shaded. */
     .off { background: var(--maywater-shade); }
-    .off:has(+ .off) { box-shadow: 0 1px 0 var(--maywater-shade); } /* closes a hairline seam in PDFs */
     .partial .label { background: var(--maywater-shade); }
 
     /* Today: the whole row inverted (black with white text; the reverse in dark mode).
@@ -1969,6 +1968,8 @@
         font-size: clamp(6pt, 5cqi, 12pt);
       }
       .weeks { font-size: clamp(6pt, 5cqi, 12pt); } /* as the rows, so the week numbers clear the dates */
+      /* Close the hairline seam a PDF viewer may draw between two grey rows. */
+      .off:has(+ .off) { box-shadow: 0 1px 0 var(--maywater-shade); }
       .label, .note { display: flex; align-items: center; }
       .note { line-height: 1; }
       .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.3; }
