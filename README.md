@@ -25,9 +25,11 @@ Maywater remembers which files you opened. After a browser restart Chrome may as
 ## On a phone
 
 - Upright, Maywater shows one month; turned sideways, six. Both are fitted to the screen, so there's nothing to scroll and the page stays still when you drag.
-- There are no buttons: **swipe left or right** for the next or previous month, and **swipe down** from the top of the page for the menu, which then also has **I dag**. Swipe up or tap outside to close it.
+- **Swipe left or right** for the next or previous month, and **swipe down** for the menu, which then also has **‹ I dag ›**. Swipe up or tap outside to close it.
 - To count work days, press on a date (its weekday letter or number) and drag, as on a computer.
-- **Without the address bar:** on an iPhone, open the page in Safari, choose **Share → Add to Home Screen** and open Maywater from its icon. It still needs a connection to open.
+- **Full screen:** in a browser tab, tap the icon in the top right corner. A ☰ button takes its place; swiping down leaves full screen.
+- **Larger text:** pinch to zoom, then drag to move around. Dragging works as usual again when zoomed back out.
+- **Always without the address bar:** on an iPhone, open the page in Safari, choose **Share → Add to Home Screen** and open Maywater from its icon. It still needs a connection to open.
 
 ## Reading the calendar
 
@@ -38,7 +40,7 @@ Maywater remembers which files you opened. After a browser restart Chrome may as
 | Large, very faint number | ISO week number, over that week's Monday–Saturday (clear of the dates and Sundays; hidden on grey days off). A week split between two months is cut off at the month's edge. |
 | Name next to the date | Holiday or observance, e.g. Luciadag |
 | Black row with white text | Today |
-| Count under each month | Work days in that month (and how many are left, in the current month) |
+| Count under each month | Work days in that month (and how many are left, in the current month). Always in the same place: shorter months leave the missing rows empty. |
 
 Hover over a grey date (or focus it with Tab) to see which calendar made it grey.
 

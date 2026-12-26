@@ -141,3 +141,94 @@ test('swipes do nothing on a desktop, or when they start on a date box (drag-to-
   view.remove();
   phone = false;
 });
+
+test('in a browser tab on a phone, an icon goes full screen; otherwise it is hidden', async () => {
+  const define = (key, value) => Object.defineProperty(document, key, { value, configurable: true });
+  const root = document.documentElement;
+  const icon = (view) => view.shadowRoot.querySelector('.full-screen');
+  const change = () => document.dispatchEvent(new window.Event('fullscreenchange'));
+  define('fullscreenEnabled', true);
+  root.requestFullscreen = async () => { define('fullscreenElement', root); change(); };
+
+  let view = await mount({ datetime: '2027-12' });      // a computer
+  assert.equal(icon(view).hidden, true);
+  view.remove();
+
+  phone = true;
+  view = await mount({ datetime: '2027-12' });
+  assert.equal(icon(view).hidden, false);
+  assert.equal(icon(view).getAttribute('aria-label'), 'Fuld skærm');
+  icon(view).click();
+  assert.equal(icon(view).hidden, true);                // full screen
+  assert.ok(view.shadowRoot.querySelector('nav').classList.contains('full')); // ☰ in its place
+  swipe(view, [200, 100], [210, 300]);                  // Safari's own gesture for leaving
+  assert.equal(panel(view).hidden, true);
+  view.shadowRoot.querySelector('.burger').click();
+  assert.equal(panel(view).hidden, false);
+  swipe(view, [200, 300], [190, 100]);
+  define('fullscreenElement', null);
+  change();
+  assert.equal(icon(view).hidden, false);               // left again
+  assert.ok(!view.shadowRoot.querySelector('nav').classList.contains('full'));
+  view.remove();
+
+  const matchMedia = window.matchMedia;                 // opened from the Home Screen
+  window.matchMedia = (query) => (query.includes('standalone') ? { matches: true } : matchMedia(query));
+  view = await mount({ datetime: '2027-12' });
+  assert.equal(icon(view).hidden, true);
+  assert.ok(view.shadowRoot.querySelector('nav').classList.contains('full')); // ☰ instead
+  view.remove();
+  window.matchMedia = matchMedia;
+
+  define('fullscreenEnabled', false);                   // a browser that can't
+  view = await mount({ datetime: '2027-12' });
+  assert.equal(icon(view).hidden, true);
+  view.remove();
+  phone = false;
+  delete document.fullscreenEnabled;
+  delete document.fullscreenElement;
+  delete root.requestFullscreen;
+});
+
+test('the menu on a phone also has buttons for the previous and next month', async () => {
+  phone = true;
+  const view = await mount({ datetime: '2027-12' });
+  const next = panel(view).querySelector('.next-action');
+  assert.equal(next.getAttribute('aria-label'), 'Næste måned');
+  next.click();
+  assert.equal(heading(view), 'Januar 2028');
+  panel(view).querySelector('.previous-action').click();
+  assert.equal(heading(view), 'December 2027');
+  view.remove();
+  phone = false;
+});
+
+test('zoomed in, dragging moves around the page instead of changing month', async () => {
+  phone = true;
+  window.visualViewport = Object.assign(new window.EventTarget(), { height: 400, scale: 1 });
+  const view = await mount({ datetime: '2027-12' });
+  const page = document.documentElement.style;
+  const row = months(view).style.getPropertyValue('--fit-row');
+  assert.equal(page.touchAction, 'pinch-zoom');
+
+  Object.assign(window.visualViewport, { height: 200, scale: 2 });
+  window.visualViewport.dispatchEvent(new window.Event('resize'));
+  assert.equal(page.touchAction, '');
+  assert.equal(months(view).style.getPropertyValue('--fit-row'), row); // same size underneath
+  swipe(view, [300, 400], [100, 420]);
+  assert.equal(heading(view), 'December 2027');
+
+  Object.assign(window.visualViewport, { height: 400, scale: 1 });
+  window.visualViewport.dispatchEvent(new window.Event('resize'));
+  assert.equal(page.touchAction, 'pinch-zoom');
+  view.remove();
+  delete window.visualViewport;
+  phone = false;
+});
+
+test('shorter months leave the missing rows empty, so the totals line up', async () => {
+  const view = await mount({ datetime: '2028-01', months: '4' });
+  const missing = [...view.shadowRoot.querySelectorAll('.days')].map((days) => days.style.getPropertyValue('--missing'));
+  assert.deepEqual(missing, ['0', '2', '0', '1']);      // January, February (leap year), March, April
+  view.remove();
+});

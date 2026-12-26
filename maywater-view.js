@@ -340,7 +340,7 @@
   const strings = {
     previous: 'Forrige måned', next: 'Næste måned', today: 'I dag',
     workday: 'arbejdsdag', workdays: 'arbejdsdage', left: 'tilbage', noData: 'Ingen kalenderdata',
-    menu: 'Kalendere', open: 'Åbn .ics-fil…', print: 'Udskriv…', remove: 'Fjern',
+    menu: 'Kalendere', open: 'Åbn .ics-fil…', print: 'Udskriv…', remove: 'Fjern', fullScreen: 'Fuld skærm',
     empty: 'Ingen kalendere endnu.',
     hint: 'Filerne læses igen, når siden genindlæses.',
     hintNoHandles: 'Denne browser kan ikke huske filer – åbn dem igen efter genindlæsning.',
@@ -362,6 +362,9 @@
   // A phone held upright: the month is fitted to the screen height, so it needs no scrolling.
   const PHONE_PORTRAIT = '(pointer: coarse) and (orientation: portrait) and (max-width: 500px)';
   const isPhonePortrait = () => Boolean(globalThis.matchMedia?.(PHONE_PORTRAIT).matches);
+  // Opened from the Home Screen: already without the browser's bars.
+  const isInstalled = () => Boolean(globalThis.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone);
+  const isZoomed = () => (window.visualViewport?.scale ?? 1) > 1.01; // pinched larger
   const ROWS = 31; // rows in the longest month; every month gets the same row height
   const SWIPE = 50; // px a finger must travel, mostly in one direction, to count as a swipe
   const A4 = ['210mm', '297mm']; // short and long side
@@ -375,7 +378,7 @@
       --maywater-muted: #555;
       --maywater-bg: #fffff8;
       --maywater-line: #e2e2dc;
-      --maywater-faint: #8a8a8a;
+      --maywater-faint: #6a6a6a; /* ≥ 4.5:1, also on the grey of days off */
       --maywater-shade: #eeeee8;
       --maywater-accent: #9e1b1b;
       --maywater-range: rgb(158 27 27 / 0.08);
@@ -398,7 +401,7 @@
         --maywater-muted: #aaa;
         --maywater-bg: #161616;
         --maywater-line: #2e2e2e;
-        --maywater-faint: #7a7a7a;
+        --maywater-faint: #8b8b8b;
         --maywater-shade: #232323;
         --maywater-accent: #d46a6a;
         --maywater-range: rgb(212 106 106 / 0.15);
@@ -466,7 +469,7 @@
       box-shadow: 0 4px 16px rgb(0 0 0 / 0.2);
     }
     .panel[hidden], .panel [hidden] { display: none; }
-    .panel .today-action { display: none; } /* phones only: there the nav buttons are hidden */
+    .panel .phone-only { display: none; } /* the nav buttons, which phones don't show */
     .panel h3 { margin: 0 0 0.5em; font-size: 1em; }
     .cals { list-style: none; margin: 0 0 0.75em; padding: 0; }
     .cals li { display: flex; align-items: center; gap: 0.25em; padding: 0.15em 0; }
@@ -486,15 +489,71 @@
     .panel .message { color: var(--maywater-accent); }
     .panel .hint { margin: 0.75em 0 0; font-size: 0.9em; }
 
-    /* Phones: no buttons — swipe left/right for months, swipe down for the menu,
-       which then also offers "I dag". */
+    /* Phones: swipe left/right for months, swipe down for the menu, which then
+       also offers ‹ I dag › for those who can't swipe. */
     @media ${PHONE} {
-      nav > button, nav > .burger { display: none; } /* .burger has its own display rule */
+      /* Out of sight, but still there for VoiceOver, which can't swipe the page. */
+      nav > button, nav > .burger {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        border: 0;
+        overflow: hidden;
+        clip-path: inset(50%);
+      }
       nav { margin-bottom: 0; }
       /* The page is held still, so a menu taller than the screen scrolls by itself. */
       .panel { position: fixed; top: 0.5em; left: 0.5em; right: 0.5em; width: auto; max-height: calc(100dvh - 1em); overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; }
-      .panel .today-action { display: inline-block; }
-      .months { touch-action: pan-y pinch-zoom; }
+      .panel .phone-only { display: inline-block; min-width: 44px; }
+      /* Apple's touch sizes: 44px, or the 28px minimum and a little more sideways, where height is scarce. */
+      .panel { --touch: 44px; }
+      .cals li { padding: 0; }
+      .cals label, .panel .actions button { min-height: var(--touch); }
+      .cals input { width: 1.4em; height: 1.4em; }
+      .cals .remove { min-width: 44px; min-height: var(--touch); }
+      /* ☰ in the corner whenever the full-screen icon isn't there, so everything can be
+         reached by tapping. In full screen a swipe down belongs to Safari: it leaves. */
+      nav.full > .burger {
+        display: flex;
+        justify-content: flex-end;
+        position: fixed;
+        top: 0;
+        right: 0;
+        z-index: 2;
+        width: 44px;
+        height: 44px;
+        padding: 6px 8px;
+        color: var(--maywater-muted);
+        background: none;
+        overflow: visible;
+        clip-path: none;
+      }
+    }
+
+    @media ${PHONE_LANDSCAPE} { .panel { --touch: 32px; } }
+
+    /* Phones in a browser tab: go full screen. A 44px target in the corner, with the
+       icon itself beside the month heading, clear of the days. */
+    .full-screen {
+      position: fixed;
+      top: 0;
+      right: 0;
+      z-index: 2;
+      width: 44px;
+      height: 44px;
+      padding: 6px 8px;
+      display: flex;
+      justify-content: flex-end;
+      color: var(--maywater-muted);
+      background: none;
+      border: 0;
+    }
+    .full-screen[hidden] { display: none; }
+    .full-screen svg { width: 14px; height: 14px; }
+    @media ${PHONE_LANDSCAPE} { /* the heading is smaller here */
+      .full-screen, nav.full > .burger { padding: 4px 8px; }
+      .full-screen svg, nav.full > .burger svg { width: 10px; height: 10px; }
     }
 
     /* Months */
@@ -503,10 +562,12 @@
       grid-template-columns: repeat(auto-fill, minmax(min(100%, ${MIN_MONTH_WIDTH_EM}em), 1fr));
       gap: 1.5em 1em;
       align-items: start;
+      --row: 1.6em; /* one day's height */
     }
     /* Phones: rows sized so whole months fit the screen (set by #fitToViewport);
        screen only, so printing keeps its own row heights. */
     @media screen {
+      .months.fit { --row: var(--fit-row); }
       .months.fit ol > li { height: var(--fit-row); min-height: 0; line-height: var(--fit-row); }
       .months.fit .note { line-height: var(--fit-row); }
       .months.fit .symbol svg { margin-top: -0.5em; } /* taller than a tight row: don't let it push the name down */
@@ -535,8 +596,8 @@
       position: relative;
       display: flex;
       align-items: stretch;
-      min-height: 1.6em;
-      line-height: 1.6em;
+      min-height: var(--row);
+      line-height: var(--row);
       /* Keep text clear of the plan lanes along the right edge. */
       padding-right: calc(var(--plan-lanes, 0) * 0.5em);
     }
@@ -544,7 +605,9 @@
        week's rows and across the column, under the rows (so hidden on grey days
        off); it never takes the pointer. A week split with another month keeps its
        full-week size and is clipped at the month's edge. */
-    .days { position: relative; }
+    /* Months shorter than 31 days leave the missing rows empty, so the work-day totals
+       line up. (A border: outside the week numbers' box, and it can't collapse like a margin.) */
+    .days { position: relative; border-bottom: calc(var(--missing, 0) * var(--row)) solid transparent; }
     /* Under the rows: the grey of days off covers them, so they show on workdays only. */
     .weeks { position: absolute; inset: 0; pointer-events: none; z-index: 0; overflow: hidden; } /* clips split weeks */
     .days > ol { position: relative; z-index: 1; background: transparent; }
@@ -728,7 +791,7 @@
     /* Print: the months shown side by side, day rows filling the page height
        and lining up across months. Page size is set by the component (@page). */
     @media print {
-      nav, .tip, .range-tip { display: none !important; }
+      nav, .full-screen, .tip, .range-tip { display: none !important; }
       li.in-range, li.in-range.partial .label { background-image: none; }
       :host {
         --maywater-text: #000;
@@ -745,6 +808,8 @@
       .months {
         grid-template-columns: repeat(var(--print-columns, 1), minmax(0, 1fr));
         gap: 0 4mm;
+        /* printable height (set from paper size) minus heading and footer, 31 rows */
+        --row: calc((var(--print-height, 277mm) - 14mm) / 31);
       }
       section {
         container-type: inline-size;
@@ -759,8 +824,7 @@
       ol > li {
         box-sizing: border-box;
         min-height: 0;
-        /* printable height (set from paper size) minus heading and footer, 31 rows */
-        height: calc((var(--print-height, 277mm) - 14mm) / 31);
+        height: var(--row);
         line-height: 1;
         font-size: clamp(6pt, 5cqi, 12pt);
       }
@@ -794,7 +858,9 @@
         <p class="message" role="status"></p>
         <div class="actions">
           <button type="button" class="grant" data-action="grant" hidden></button>
-          <button type="button" class="today-action" data-action="today"></button>
+          <button type="button" class="phone-only previous-action" data-action="previous">‹</button>
+          <button type="button" class="phone-only today-action" data-action="today"></button>
+          <button type="button" class="phone-only next-action" data-action="next">›</button>
           <button type="button" class="open" data-action="open"></button>
           <button type="button" class="print" data-action="print"></button>
         </div>
@@ -803,6 +869,9 @@
       </div>
     </nav>
     <div class="months" part="months" aria-live="polite"></div>
+    <button type="button" class="full-screen" hidden>
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
     <div class="range-tip" hidden><strong></strong><span class="src"></span></div>
   `;
 
@@ -918,10 +987,11 @@
       if (!event.composedPath().includes(this.shadowRoot.querySelector('nav'))) this.#toggleMenu(false);
     };
     #onFocus = () => this.reload();
-    #touch = null; // { x, y, atTop, onDate, scrollsMenu } while a finger is down (phones)
+    #touch = null; // { x, y, opensMenu, onDate, scrollsMenu } while a finger is down (phones)
     #printing = false;
     #onBeforePrint = () => { this.#printing = true; };
     #onAfterPrint = () => { this.#printing = false; };
+    #onFullScreenChange = () => this.#updateFullScreen();
     #onWindowResize = () => this.#fitToViewport(); // e.g. the address bar showing or hiding
     // Drag from a date box: { from, to, pointerId } with YYYY-MM-DD keys, or null.
     #range = null;
@@ -974,6 +1044,12 @@
         if (this.#range) event.preventDefault();
       });
 
+      const fullScreen = this.shadowRoot.querySelector('.full-screen');
+      fullScreen.setAttribute('aria-label', strings.fullScreen);
+      fullScreen.title = strings.fullScreen;
+      // Browsers only allow this from a tap. If refused, the icon just stays.
+      fullScreen.addEventListener('click', () => document.documentElement.requestFullscreen().catch(() => {}));
+
       this.addEventListener('touchstart', (event) => this.#touchStart(event), { passive: true });
       this.addEventListener('touchend', (event) => this.#touchEnd(event), { passive: true });
 
@@ -993,6 +1069,8 @@
       window.addEventListener('beforeprint', this.#onBeforePrint);
       window.addEventListener('afterprint', this.#onAfterPrint);
       window.addEventListener('resize', this.#onWindowResize);
+      window.visualViewport?.addEventListener('resize', this.#onWindowResize); // pinching
+      document.addEventListener('fullscreenchange', this.#onFullScreenChange);
       this.#restore();
       // Phones: a swipe down at the top opens the menu, so keep the browser's
       // pull-to-refresh out of the way. Maywater owns its page, as with @page.
@@ -1011,6 +1089,8 @@
       window.removeEventListener('beforeprint', this.#onBeforePrint);
       window.removeEventListener('afterprint', this.#onAfterPrint);
       window.removeEventListener('resize', this.#onWindowResize);
+      window.visualViewport?.removeEventListener('resize', this.#onWindowResize);
+      document.removeEventListener('fullscreenchange', this.#onFullScreenChange);
       document.documentElement.style.touchAction = '';
       this.#endRange();
     }
@@ -1276,6 +1356,7 @@
       months.replaceChildren(fragment);
       if (this.#range) this.#paintRange(); // e.g. calendars re-read mid-drag
       this.#fitToViewport();
+      this.#updateFullScreen();
     }
 
     /**
@@ -1297,26 +1378,37 @@
       const screen = zoom ? zoom.height * zoom.scale : window.innerHeight;
       const page = document.documentElement.style;
       page.touchAction = '';
+      if (isZoomed()) return; // let a finger move around the enlarged page
       if (!fit || !list || !screen) return;
       const margin = this.getBoundingClientRect().top + window.scrollY;
       const nav = this.shadowRoot.querySelector('nav').offsetHeight;
-      const overhead = section.offsetHeight - list.offsetHeight; // heading and total
+      const current = list.getBoundingClientRect().height / list.children.length;
+      const overhead = section.getBoundingClientRect().height - current * ROWS; // heading and total
       const row = (screen - 2 * margin - nav - overhead) / ROWS;
       const least = sideways ? 6 : 12; // sideways the text is about half the size
       months.style.setProperty('--fit-row', `${Math.max(least, row)}px`);
       if (row >= least && (sideways || this.monthCount === 1)) page.touchAction = 'pinch-zoom'; // no panning
     }
 
+    /** The corner on a phone: the full-screen icon in a browser tab that can go full screen and hasn't, otherwise ☰. */
+    #updateFullScreen() {
+      const offer = isPhone() && Boolean(document.fullscreenEnabled) && !document.fullscreenElement && !isInstalled();
+      this.shadowRoot.querySelector('.full-screen').hidden = !offer;
+      this.shadowRoot.querySelector('nav').classList.toggle('full', isPhone() && !offer);
+    }
+
     // --- Swipes (phones) -----------------------------------------------------
 
     #touchStart(event) {
       this.#touch = null;
-      if (event.touches.length !== 1 || !isPhone()) return;
+      if (event.touches.length !== 1 || !isPhone() || isZoomed()) return; // zoomed: a drag moves the page
       const { clientX: x, clientY: y } = event.touches[0];
       const onDate = event.composedPath().some((node) => node.classList?.contains('label')); // drag-to-count
       const panel = this.#panel;
-      const scrollsMenu = panel.scrollHeight > panel.clientHeight && event.composedPath().includes(panel);
-      this.#touch = { x, y, atTop: (window.scrollY || 0) <= 0, onDate, scrollsMenu };
+      // Swiping up in a menu taller than the screen scrolls it; at its end, it closes the menu.
+      const scrollsMenu = panel.scrollTop + panel.clientHeight < panel.scrollHeight - 1 && event.composedPath().includes(panel);
+      const opensMenu = (window.scrollY || 0) <= 0 && !document.fullscreenElement;
+      this.#touch = { x, y, opensMenu, onDate, scrollsMenu };
     }
 
     /** Left/right: next/previous month. Down at the top of the page: open the menu; up: close it. */
@@ -1330,7 +1422,7 @@
       const horizontal = Math.abs(dx) >= SWIPE && Math.abs(dx) > 1.5 * Math.abs(dy);
       const vertical = Math.abs(dy) >= SWIPE && Math.abs(dy) > 1.5 * Math.abs(dx);
       if (horizontal) this.shift(dx < 0 ? 1 : -1);
-      else if (vertical && dy > 0 && start.atTop) this.#toggleMenu(true);
+      else if (vertical && dy > 0 && start.opensMenu) this.#toggleMenu(true);
       else if (vertical && dy < 0 && !this.#panel.hidden && !start.scrollsMenu) this.#toggleMenu(false);
     }
 
@@ -1452,6 +1544,8 @@
       panel.querySelector('h3').textContent = t.menu;
       panel.querySelector('.open').textContent = t.open;
       panel.querySelector('.today-action').textContent = t.today;
+      panel.querySelector('.previous-action').setAttribute('aria-label', t.previous);
+      panel.querySelector('.next-action').setAttribute('aria-label', t.next);
       panel.querySelector('.print').textContent = t.print;
       const grant = panel.querySelector('.grant');
       grant.textContent = t.grant;
@@ -1617,6 +1711,7 @@
       // month's edges clip it.
       const weeks = section.querySelector('.weeks');
       weeks.style.setProperty('--rows', lastDay);
+      section.querySelector('.days').style.setProperty('--missing', ROWS - lastDay);
       const firstMonday = 1 - ((first.getDay() + 6) % 7); // may be ≤ 0: in the previous month
       for (let monday = firstMonday; monday <= lastDay; monday += 7) {
         if (monday + 5 < 1) continue; // only the Sunday is in this month: nothing to show

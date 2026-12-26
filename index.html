@@ -23,7 +23,8 @@
     @media (prefers-color-scheme: dark) {
       body { background: #161616; color: #ddd; }
     }
-    @media (pointer: coarse) and (max-height: 500px) { body { padding: 8px; } } /* a phone turned sideways */
+    /* Phones: narrow margins, so the calendar gets as much of the screen as possible. */
+    @media (pointer: coarse) and (max-width: 500px), (pointer: coarse) and (max-height: 500px) { body { padding: 4px 8px; } }
     main { max-width: 90rem; margin: 0 auto; }
     @media print { body { padding: 0; background: #fff; } }
   </style>
