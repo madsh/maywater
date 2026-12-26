@@ -5,13 +5,13 @@ import vm from 'node:vm';
 
 // maywater-view.js is a classic script. Outside a browser it only defines globalThis.Maywater.
 vm.runInThisContext(readFileSync(new URL('../maywater-view.js', import.meta.url), 'utf8'));
-const { parseMonth, parseCalendar, indexDays, parseDays, workingDays, isWorkingDay } = globalThis.Maywater;
+const { parseMonth, parseCalendar, combineCalendars, parseDays, workingDays, isWorkingDay } = globalThis.Maywater;
 
 // Test copies, so the examples in calendars/ can be edited freely.
 const read = (name) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
 const dk = parseCalendar(read('dk-2027-12.ics'));
 const kontor = parseCalendar(read('kontor-2027-12.ics'));
-const december = indexDays([dk]);
+const december = combineCalendars([dk]);
 
 /** Compact view of a day entry: its kind and "name (calendar)" per item. */
 function day(days, key) {
@@ -45,7 +45,7 @@ test('example files: calendar names and days', () => {
 });
 
 test('overlay: office calendar adds a partial day off on Friday 17th', () => {
-  const both = indexDays([dk, kontor]);
+  const both = combineCalendars([dk, kontor]);
   assert.deepEqual(day(both, '2027-12-17'), {
     kind: 'PARTIAL-NON-WORKING',
     items: ['PARTIAL-NON-WORKING:Julefrokost@Kontoret'],
@@ -58,9 +58,9 @@ test('overlay: the strictest kind wins and every source is kept', () => {
   const a = { name: 'A', events: parseCalendar(ics(event('DTSTART;VALUE=DATE:20271224', 'CATEGORIES:PARTIAL-NON-WORKING', 'SUMMARY:Halv dag'))).events };
   const b = { name: 'B', events: parseCalendar(ics(event('DTSTART;VALUE=DATE:20271224', 'CATEGORIES:NON-WORKING', 'SUMMARY:Lukket'))).events };
   const expected = ['PARTIAL-NON-WORKING:Halv dag@A', 'NON-WORKING:Lukket@B'];
-  assert.deepEqual(day(indexDays([a, b]), '2027-12-24'), { kind: 'NON-WORKING', items: expected });
+  assert.deepEqual(day(combineCalendars([a, b]), '2027-12-24'), { kind: 'NON-WORKING', items: expected });
   // Order of calendars changes item order, never the kind.
-  assert.equal(indexDays([b, a]).get('2027-12-24').kind, 'NON-WORKING');
+  assert.equal(combineCalendars([b, a]).get('2027-12-24').kind, 'NON-WORKING');
 });
 
 test('parser: CRLF or LF, folded lines, escapes, parameters', () => {
@@ -105,7 +105,7 @@ test('parser: timed and multi-day events', () => {
     event('DTSTART:20271220T220000', 'DTEND:20271221T000000', 'SUMMARY:Til midnat'),
     event('DTSTART;VALUE=DATE:20271201', 'BEGIN:VALARM', 'TRIGGER:-PT15M', 'SUMMARY:Alarm text', 'END:VALARM', 'SUMMARY:Med alarm'),
   ));
-  const days = indexDays([{ name: 'P', events }]);
+  const days = combineCalendars([{ name: 'P', events }]);
   assert.deepEqual(days.get('2027-12-08').items.map((i) => [i.name, i.time]), [['Projektmøde', '09:30']]);
   assert.ok(days.has('2027-12-15') && days.has('2027-12-16'));
   assert.ok(!days.has('2027-12-17'), 'DTEND date is exclusive');

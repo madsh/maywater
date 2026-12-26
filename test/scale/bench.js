@@ -39,20 +39,20 @@ async function timeAsync(label, fn, runs = 10) {
 
 // --- Part 1: pure functions ---------------------------------------------------
 vm.runInThisContext(readFileSync(new URL('../../maywater-view.js', import.meta.url), 'utf8'));
-const { parseCalendar, indexDays, workingDays } = globalThis.Maywater;
+const { parseCalendar, combineCalendars, workingDays } = globalThis.Maywater;
 
 const parsedBase = parseCalendar(base);
 const parsedTeams = teams.map((t) => parseCalendar(t.text));
 const all = [parsedBase, ...parsedTeams];
-const days = indexDays(all);
+const days = combineCalendars(all);
 console.log(`Base: ${parsedBase.events.length} events (${(base.length / 1024).toFixed(0)} KB). ` +
   `Teams: ${parsedTeams.length} × ${parsedTeams[0].events.length} events. Indexed days: ${days.size}.\n`);
 
 console.log('Pure functions (Node)');
 time('parse base calendar (10 years)', () => parseCalendar(base));
 time('parse 10 team calendars', () => teams.forEach((t) => parseCalendar(t.text)));
-time('index base only', () => indexDays([parsedBase]));
-time('index base + 10 teams', () => indexDays(all));
+time('index base only', () => combineCalendars([parsedBase]));
+time('index base + 10 teams', () => combineCalendars(all));
 time('work-day counts, 12 months', () => { for (let m = 0; m < 12; m++) workingDays(2027, m, days); });
 time('work-day counts, 120 months', () => { for (let m = 0; m < 120; m++) workingDays(2027, m, days); });
 
