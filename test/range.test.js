@@ -17,16 +17,16 @@ const num = (view, date) => row(view, date).querySelector('.num');
 const tip = (view) => view.shadowRoot.querySelector('.range-tip');
 const tinted = (view) => [...view.shadowRoot.querySelectorAll('li.in-range')].map((li) => li.dataset.date);
 
-test('workingDaysBetween counts both ends, in either order', () => {
-  const { parseDays, workingDaysBetween, workingDays } = window.Maywater;
-  const days = parseDays(readCalendar(DK));
+test('workdaysBetween counts both ends, in either order', () => {
+  const { parseCalendar, createWallCalendar, workdaysBetween, countWorkdays } = window.Maywater;
+  const days = createWallCalendar([parseCalendar(readCalendar(DK))]);
   const d = (day) => new window.Date(2027, 11, day);
-  assert.equal(workingDaysBetween(d(1), d(31), days), workingDays(2027, 11, days).total);
-  assert.equal(workingDaysBetween(d(6), d(10), days), 5);   // Monday–Friday
-  assert.equal(workingDaysBetween(d(10), d(6), days), 5);   // dragged backwards
-  assert.equal(workingDaysBetween(d(6), d(6), days), 1);
-  assert.equal(workingDaysBetween(d(5), d(5), days), 0);    // a Sunday
-  assert.equal(workingDaysBetween(d(23), d(27), days), 2);  // 23rd and 27th; Christmas and the weekend are off
+  assert.equal(workdaysBetween(d(1), d(31), days), countWorkdays(2027, 11, days).total);
+  assert.equal(workdaysBetween(d(6), d(10), days), 5);   // Monday–Friday
+  assert.equal(workdaysBetween(d(10), d(6), days), 5);   // dragged backwards
+  assert.equal(workdaysBetween(d(6), d(6), days), 1);
+  assert.equal(workdaysBetween(d(5), d(5), days), 0);    // a Sunday
+  assert.equal(workdaysBetween(d(23), d(27), days), 2);  // 23rd and 27th; Christmas and the weekend are off
 });
 
 test('dragging from a date number tints the range and counts its work days', async () => {

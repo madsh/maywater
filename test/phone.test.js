@@ -118,7 +118,7 @@ test('on a phone, swiping down opens the menu (with "I dag"), swiping up closes 
   assert.equal(panel(view).hidden, true);
 
   swipe(view, [200, 100], [210, 300]);
-  const today = panel(view).querySelector('.today-action');
+  const today = panel(view).querySelector('[data-action=today]');
   assert.equal(today.textContent, 'I dag');
   today.click();                          // goes to the current month and closes the menu
   const now = new Date();
@@ -193,11 +193,11 @@ test('in a browser tab on a phone, an icon goes full screen; otherwise it is hid
 test('the menu on a phone also has buttons for the previous and next month', async () => {
   phone = true;
   const view = await mount({ datetime: '2027-12' });
-  const next = panel(view).querySelector('.next-action');
+  const next = panel(view).querySelector('[data-action=next]');
   assert.equal(next.getAttribute('aria-label'), 'Næste måned');
   next.click();
   assert.equal(heading(view), 'Januar 2028');
-  panel(view).querySelector('.previous-action').click();
+  panel(view).querySelector('[data-action=previous]').click();
   assert.equal(heading(view), 'December 2027');
   view.remove();
   phone = false;

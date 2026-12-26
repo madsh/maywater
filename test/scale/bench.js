@@ -39,7 +39,7 @@ async function timeAsync(label, fn, runs = 10) {
 
 // --- Part 1: pure functions ---------------------------------------------------
 vm.runInThisContext(readFileSync(new URL('../../maywater-view.js', import.meta.url), 'utf8'));
-const { parseCalendar, createWallCalendar, workingDays } = globalThis.Maywater;
+const { parseCalendar, createWallCalendar, countWorkdays } = globalThis.Maywater;
 
 const parsedBase = parseCalendar(base);
 const parsedTeams = teams.map((t) => parseCalendar(t.text));
@@ -53,8 +53,8 @@ time('parse base calendar (10 years)', () => parseCalendar(base));
 time('parse 10 team calendars', () => teams.forEach((t) => parseCalendar(t.text)));
 time('index base only', () => createWallCalendar([parsedBase]));
 time('index base + 10 teams', () => createWallCalendar(all));
-time('work-day counts, 12 months', () => { for (let m = 0; m < 12; m++) workingDays(2027, m, days); });
-time('work-day counts, 120 months', () => { for (let m = 0; m < 120; m++) workingDays(2027, m, days); });
+time('work-day counts, 12 months', () => { for (let m = 0; m < 12; m++) countWorkdays(2027, m, days); });
+time('work-day counts, 120 months', () => { for (let m = 0; m < 120; m++) countWorkdays(2027, m, days); });
 
 // --- Part 2: the component in jsdom ---------------------------------------------
 setupDom();

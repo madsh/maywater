@@ -90,14 +90,10 @@
   // about a month, there is no total, since every day would count as a work day.
   // ---------------------------------------------------------------------------
 
-  // --- The wall calendar -----------------------------------------------------
+  // --- The wall calendar ----------------------------------------------------
 
-  // The kind of a day gives it its style, and decides if it counts as a work day.
-  // An event or a day can have several categories. The first one in STYLED_CATEGORIES
-  // wins and becomes its kind. Any other category is ignored, and a day without a
-  // kind is open and a work day.
-  //
-  // The .ics file decides the kind, through the CATEGORIES line of each event:
+  // The .ics file decides the kind of a day, and so its style, through the CATEGORIES
+  // line of each event:
   //
   //   BEGIN:VEVENT
   //   DTSTART;VALUE=DATE:20271224
@@ -105,10 +101,11 @@
   //   CATEGORIES:NON-WORKING
   //   END:VEVENT
   //
-  // Without one of these categories an event has no kind: all-day events then form
-  // the project plan (see fillWallCalendar), and timed events are not drawn.
+  // An event without one of the categories below has no kind. If it lasts all day it
+  // is one of your plans (see fillWallCalendar); if it has a time it is not drawn.
 
-  // The order matters: the first one wins. `style` is the CSS class of the day's row.
+  // The order matters: when an event or a day has several categories, the first one
+  // here wins. `style` is the CSS class of the day's row.
   const STYLED_CATEGORIES = {
     'NON-WORKING': { style: 'off', workday: false }, // fully shaded
     'PARTIAL-NON-WORKING': { style: 'partial', workday: false }, // half shaded
@@ -158,59 +155,78 @@
     return days;
   }
 
-  /** The days of a single .ics text. */
-  function parseDays(text) {
-    return createWallCalendar([parseCalendar(text)]);
+  /**
+   * What you would write on the wall calendar yourself: the plans in one calendar.
+   * These are its all-day events without a kind; the others are preprinted (see
+   * createWallCalendar) or meetings, which are not drawn.
+   *
+   * Returns { activities, milestones }, two lists of events: those that span two or
+   * more dates, drawn as bars, and those on a single date.
+   */
+  function fillWallCalendar(calendar) {
+    const plans = calendar.events.filter((event) => event.allDay && !event.kind);
+    return {
+      activities: plans.filter(({ start, end }) => end > start),
+      milestones: plans.filter(({ start, end }) => end <= start),
+    };
   }
 
-  // --- Dates (always local) --------------------------------------------------
+  // --- Lanes for the project bars -------------------------------------------
 
-  const DAY_MS = 24 * 60 * 60 * 1000;
+  /**
+   * Sort activities into lanes, so that those running at the same time are drawn side
+   * by side. Lane 0 is at the right edge, lane 1 next to it, and so on.
+   * Returns { lanes, activities: [{ …, lane }] }: the number of lanes, and the
+   * activities by start date.
+   */
+  function sortLanes(activities) {
+    // By start date; of those starting together, the longest gets the lane nearest the edge.
+    const sorted = [...activities].sort((a, b) => a.start - b.start || b.end - a.end);
 
-  const twoDigits = (number) => String(number).padStart(2, '0');
+    // Give each one the first lane that is free again, or open a new lane.
+    const laneEnds = []; // per lane, the last day it is taken
+    const placed = sorted.map((activity) => {
+      const free = laneEnds.findIndex((end) => end < activity.start);
+      const lane = free < 0 ? laneEnds.length : free;
+      laneEnds[lane] = activity.end;
+      return { ...activity, lane };
+    });
 
-  /** Local date → "YYYY-MM-DD", the key for a day everywhere in this file. */
-  function toKey(date) {
-    return `${date.getFullYear()}-${twoDigits(date.getMonth() + 1)}-${twoDigits(date.getDate())}`;
+    return { lanes: laneEnds.length, activities: placed };
   }
 
-  /** "YYYY-MM-DD" → local date. */
-  function fromKey(key) {
-    const [year, month, day] = key.split('-').map(Number);
-    return new Date(year, month - 1, day);
+  // --- Work days ------------------------------------------------------------
+
+  /** Only calendars make days off: without one, even a Sunday is a work day. */
+  function isWorkday(date, wallCalendar) {
+    const kind = wallCalendar.get(toKey(date))?.kind;
+    return STYLED_CATEGORIES[kind]?.workday ?? true;
   }
 
-  /** "YYYY-MM" or "YYYY-MM-DD" as a *local* date at the 1st (new Date("…") would be UTC). */
-  function parseMonth(value) {
-    const match = /^(\d{4})-(\d{1,2})/.exec(value || '');
-    if (!match) return null;
-    const month = Number(match[2]) - 1;
-    if (month < 0 || month > 11) return null;
-    return new Date(Number(match[1]), month, 1);
+  /**
+   * Work days in a month (0–11): { total, remaining }, where `remaining` counts from
+   * the date `from`. Null if no calendar says anything about the month.
+   */
+  function countWorkdays(year, month, wallCalendar, from) {
+    const dates = daysInMonth(year, month);
+    if (!dates.some((date) => wallCalendar.has(toKey(date)))) return null;
+
+    const workdays = dates.filter((date) => isWorkday(date, wallCalendar));
+    const remaining = from ? workdays.filter((date) => date >= from) : [];
+    return { total: workdays.length, remaining: remaining.length };
   }
 
-  function addDays(date, days) {
-    return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
+  /** Work days from one date to another, both included, in either order. */
+  function workdaysBetween(a, b, wallCalendar) {
+    const [first, last] = a <= b ? [a, b] : [b, a];
+    let count = 0;
+    for (const date of datesBetween(first, last)) {
+      if (isWorkday(date, wallCalendar)) count++;
+    }
+    return count;
   }
 
-  function startOfDay(date) {
-    return addDays(date, 0);
-  }
-
-  /** Every date from first to last, both included. */
-  function* datesBetween(first, last) {
-    for (let date = first; date <= last; date = addDays(date, 1)) yield date;
-  }
-
-  /** ISO week number: that of the week's Thursday, counted from 1 January. */
-  function isoWeek(date) {
-    const weekday = date.getDay() || 7; // Monday 1 … Sunday 7
-    const thursday = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate() + 4 - weekday));
-    const newYear = Date.UTC(thursday.getUTCFullYear(), 0, 1);
-    return Math.floor((thursday - newYear) / DAY_MS / 7) + 1;
-  }
-
-  // --- Reading .ics files ----------------------------------------------------
+  // --- Reading .ics files ---------------------------------------------------
 
   /** Commas, semicolons, backslashes and line breaks are written with a \ in front. */
   function unescapeText(value) {
@@ -326,80 +342,61 @@
     return calendar;
   }
 
-  // --- Work days -------------------------------------------------------------
+  // --- Dates (always local) -------------------------------------------------
 
-  /** Only calendars make days off: without one, even a Sunday is a work day. */
-  function isWorkingDay(date, days) {
-    const kind = days.get(toKey(date))?.kind;
-    return STYLED_CATEGORIES[kind]?.workday ?? true;
+  const DAY_MS = 24 * 60 * 60 * 1000;
+
+  const twoDigits = (number) => String(number).padStart(2, '0');
+
+  /** Local date → "YYYY-MM-DD", the key for a day everywhere in this file. */
+  function toKey(date) {
+    return `${date.getFullYear()}-${twoDigits(date.getMonth() + 1)}-${twoDigits(date.getDate())}`;
   }
 
-  /**
-   * Work days in a month (0–11): { total, remaining }, where `remaining` counts from
-   * the date `from`. Null if no calendar says anything about the month.
-   */
-  function workingDays(year, month, days, from) {
-    const dates = [...datesBetween(new Date(year, month, 1), new Date(year, month + 1, 0))];
-    if (!dates.some((date) => days.has(toKey(date)))) return null;
-
-    const workdays = dates.filter((date) => isWorkingDay(date, days));
-    const remaining = from ? workdays.filter((date) => date >= from) : [];
-    return { total: workdays.length, remaining: remaining.length };
+  /** "YYYY-MM-DD" → local date. */
+  function fromKey(key) {
+    const [year, month, day] = key.split('-').map(Number);
+    return new Date(year, month - 1, day);
   }
 
-  /** Work days from one date to another, both included, in either order. */
-  function workingDaysBetween(a, b, days) {
-    const [first, last] = a <= b ? [a, b] : [b, a];
-    let count = 0;
-    for (const date of datesBetween(first, last)) {
-      if (isWorkingDay(date, days)) count++;
-    }
-    return count;
+  /** "YYYY-MM" or "YYYY-MM-DD" as a *local* date at the 1st (new Date("…") would be UTC). */
+  function parseMonth(value) {
+    const match = /^(\d{4})-(\d{1,2})/.exec(value || '');
+    if (!match) return null;
+    const month = Number(match[2]) - 1;
+    if (month < 0 || month > 11) return null;
+    return new Date(Number(match[1]), month, 1);
   }
 
-  // --- Project plan ----------------------------------------------------------
-
-  /**
-   * What you would write on the wall calendar yourself: the plans in one calendar.
-   * These are its all-day events without a kind; the others are preprinted (see
-   * createWallCalendar) or meetings, which are not drawn.
-   *
-   * Returns { activities, milestones }, two lists of events: those that span two or
-   * more dates, drawn as bars, and those on a single date.
-   */
-  function fillWallCalendar(calendar) {
-    const plans = calendar.events.filter((event) => event.allDay && !event.kind);
-    return {
-      activities: plans.filter(({ start, end }) => end > start),
-      milestones: plans.filter(({ start, end }) => end <= start),
-    };
+  function addDays(date, days) {
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
   }
 
-  /**
-   * Sort activities into lanes, so that those running at the same time are drawn side
-   * by side. Lane 0 is at the right edge, lane 1 next to it, and so on.
-   * Returns { lanes, activities: [{ …, lane }] }: the number of lanes, and the
-   * activities by start date.
-   */
-  function sortLanes(activities) {
-    // By start date; of those starting together, the longest gets the lane nearest the edge.
-    const sorted = [...activities].sort((a, b) => a.start - b.start || b.end - a.end);
+  function startOfDay(date) {
+    return addDays(date, 0);
+  }
 
-    // Give each one the first lane that is free again, or open a new lane.
-    const laneEnds = []; // per lane, the last day it is taken
-    const placed = sorted.map((activity) => {
-      const free = laneEnds.findIndex((end) => end < activity.start);
-      const lane = free < 0 ? laneEnds.length : free;
-      laneEnds[lane] = activity.end;
-      return { ...activity, lane };
-    });
+  /** Every date from first to last, both included. */
+  function* datesBetween(first, last) {
+    for (let date = first; date <= last; date = addDays(date, 1)) yield date;
+  }
 
-    return { lanes: laneEnds.length, activities: placed };
+  /** Every date in a month (0–11). */
+  function daysInMonth(year, month) {
+    return [...datesBetween(new Date(year, month, 1), new Date(year, month + 1, 0))];
+  }
+
+  /** ISO week number: that of the week's Thursday, counted from 1 January. */
+  function isoWeek(date) {
+    const weekday = date.getDay() || 7; // Monday 1 … Sunday 7
+    const thursday = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate() + 4 - weekday));
+    const newYear = Date.UTC(thursday.getUTCFullYear(), 0, 1);
+    return Math.floor((thursday - newYear) / DAY_MS / 7) + 1;
   }
 
   globalThis.Maywater = {
     STYLED_CATEGORIES, toKey, fromKey, parseMonth, addDays, isoWeek, parseCalendar, createWallCalendar,
-    parseDays, isWorkingDay, workingDays, workingDaysBetween, fillWallCalendar, sortLanes,
+    isWorkday, countWorkdays, workdaysBetween, fillWallCalendar, sortLanes,
   };
 
   if (typeof customElements === 'undefined') return; // e.g. Node: data functions only
@@ -975,24 +972,27 @@
   shellTemplate.innerHTML = `
     <style>${style}</style>
     <nav part="nav">
-      <button type="button" data-action="previous">‹</button>
-      <button type="button" data-action="today"></button>
-      <button type="button" data-action="next">›</button>
-      <button type="button" class="burger" data-action="menu" aria-expanded="false" aria-controls="panel">
+      <button type="button" data-action="previous"
+        aria-label="${strings.previous}" title="${strings.previous}">‹</button>
+      <button type="button" data-action="today">${strings.today}</button>
+      <button type="button" data-action="next"
+        aria-label="${strings.next}" title="${strings.next}">›</button>
+      <button type="button" class="burger" data-action="menu" aria-expanded="false" aria-controls="panel"
+        aria-label="${strings.menu}" title="${strings.menu}">
         ${icon('M2 4h12M2 8h12M2 12h12')}
       </button>
       <div class="panel" id="panel" part="menu" hidden>
-        <h3></h3>
+        <h3>${strings.menu}</h3>
         <ul class="cals"></ul>
         <p class="empty"></p>
         <p class="message" role="status"></p>
         <div class="actions">
-          <button type="button" class="grant" data-action="grant" hidden></button>
-          <button type="button" class="phone-only previous-action" data-action="previous">‹</button>
-          <button type="button" class="phone-only today-action" data-action="today"></button>
-          <button type="button" class="phone-only next-action" data-action="next">›</button>
-          <button type="button" class="open" data-action="open"></button>
-          <button type="button" class="print" data-action="print"></button>
+          <button type="button" class="grant" data-action="grant" hidden>${strings.grant}</button>
+          <button type="button" class="phone-only" data-action="previous" aria-label="${strings.previous}">‹</button>
+          <button type="button" class="phone-only" data-action="today">${strings.today}</button>
+          <button type="button" class="phone-only" data-action="next" aria-label="${strings.next}">›</button>
+          <button type="button" class="open" data-action="open">${strings.open}</button>
+          <button type="button" class="print" data-action="print">${strings.print}</button>
         </div>
         <input type="file" accept=".ics,text/calendar" multiple hidden>
         <p class="hint"></p>
@@ -1059,19 +1059,12 @@
 
   /** Today at midnight. */
   function today() {
-    const now = new Date();
-    return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    return startOfDay(new Date());
   }
 
   function thisMonth() {
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth(), 1);
-  }
-
-  /** Every date in the month that starts on `first`. */
-  function daysInMonth(first) {
-    const count = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
-    return Array.from({ length: count }, (_, index) => addDays(first, index));
   }
 
   /** The page's own <style> with this id, added the first time. */
@@ -1155,7 +1148,7 @@
     #resizeObserver = null;
     // The opened calendar files, in menu order; see newRecord.
     #records = [];
-    #days = new Map();
+    #wallCalendar = new Map(); // see createWallCalendar
     // Projects: visible calendars with plan items, in menu order, at most MAX_PROJECTS.
     // [{ id, name, milestones, activities, lanes }]; #extraProjects: ids of the ones left out.
     #projects = [];
@@ -1267,7 +1260,7 @@
       else this.render();
     }
 
-    // --- Parts of the element -------------------------------------------------
+    // --- Parts of the element -----------------------------------------------
 
     get #months() {
       return this.shadowRoot.querySelector('.months');
@@ -1277,7 +1270,7 @@
       return this.shadowRoot.querySelector('.panel');
     }
 
-    // --- Calendars -----------------------------------------------------------
+    // --- Calendars ----------------------------------------------------------
 
     get #storageKey() {
       return `${this.id || 'default'}:calendars`;
@@ -1353,7 +1346,8 @@
     }
 
     #readAll(records, options) {
-      this.#ready = Promise.all(records.map((record) => this.#read(record, options))).then(() => this.#reindex());
+      this.#ready = Promise.all(records.map((record) => this.#read(record, options)))
+        .then(() => this.#updateCalendars());
       return this.#ready;
     }
 
@@ -1413,11 +1407,11 @@
         ));
       const addedMeanwhile = this.#records; // opened while the remembered list was loading
       this.#records = [...restored, ...addedMeanwhile];
-      this.#reindex();
+      this.#updateCalendars();
 
       await Promise.all(restored.map((record) => this.#read(record)));
       if (addedMeanwhile.length) this.#commit();
-      else this.#reindex();
+      else this.#updateCalendars();
     }
 
     async #loadSaved(key) {
@@ -1432,7 +1426,7 @@
     #commit() {
       this.#message = '';
       this.#save();
-      this.#reindex();
+      this.#updateCalendars();
     }
 
     /** Remember the file handles and which are ticked. Plain files can't be remembered. */
@@ -1449,11 +1443,11 @@
     }
 
     /** The calendars changed: work out the days and projects again, and redraw. */
-    #reindex() {
+    #updateCalendars() {
       const shown = this.#records
         .filter((record) => record.visible && record.calendar)
         .map(({ id, calendar, fileName }) => ({ id, name: calendar.name || fileName, events: calendar.events }));
-      this.#days = createWallCalendar(shown);
+      this.#wallCalendar = createWallCalendar(shown);
 
       const projects = shown
         .map((calendar) => {
@@ -1466,7 +1460,7 @@
       this.render();
     }
 
-    // --- Navigation and menu -------------------------------------------------
+    // --- Navigation and menu ------------------------------------------------
 
     #toggleMenu(open = this.#panel.hidden) {
       this.#panel.hidden = !open;
@@ -1517,18 +1511,9 @@
       }
     }
 
-    // --- Rendering -----------------------------------------------------------
+    // --- Rendering ----------------------------------------------------------
 
     render() {
-      const [previous, today, next, burger] = this.shadowRoot.querySelectorAll('nav > button');
-      burger.setAttribute('aria-label', strings.menu);
-      burger.title = strings.menu;
-      burger.classList.toggle('attention', this.#records.some((record) => needsAttention(record.status)));
-      previous.setAttribute('aria-label', strings.previous);
-      previous.title = strings.previous;
-      next.setAttribute('aria-label', strings.next);
-      next.title = strings.next;
-      today.textContent = strings.today;
       this.#renderMenu();
       this.#updatePrintLayout();
 
@@ -1549,15 +1534,9 @@
 
     #renderMenu() {
       const panel = this.#panel;
-      panel.querySelector('h3').textContent = strings.menu;
-      panel.querySelector('.open').textContent = strings.open;
-      panel.querySelector('.today-action').textContent = strings.today;
-      panel.querySelector('.previous-action').setAttribute('aria-label', strings.previous);
-      panel.querySelector('.next-action').setAttribute('aria-label', strings.next);
-      panel.querySelector('.print').textContent = strings.print;
-      const grant = panel.querySelector('.grant');
-      grant.textContent = strings.grant;
-      grant.hidden = !this.#records.some((record) => record.status === 'permission');
+      const statuses = this.#records.map((record) => record.status);
+      this.shadowRoot.querySelector('.burger').classList.toggle('attention', statuses.some(needsAttention));
+      panel.querySelector('.grant').hidden = !statuses.includes('permission');
       panel.querySelector('.hint').textContent = this.#canRemember ? strings.hint : strings.hintNoHandles;
       panel.querySelector('.empty').textContent = this.#records.length ? '' : strings.empty;
       panel.querySelector('.message').textContent = this.#message;
@@ -1592,51 +1571,55 @@
      * you change month. `lanes` is how many the bars shown need room for.
      */
     #visiblePlan(start, monthCount) {
-      const first = start;
-      const last = new Date(start.getFullYear(), start.getMonth() + monthCount, 0);
+      const shownFrom = start;
+      const shownTo = new Date(start.getFullYear(), start.getMonth() + monthCount, 0);
+      const isShown = (event) => event.end >= shownFrom && event.start <= shownTo;
 
       const bars = new Map(); // YYYY-MM-DD → [{ lane, first, last, title, project }]
-      const names = new Map(); // YYYY-MM-DD → [{ symbol, text, milestone, project }]
+      const names = new Map(); // YYYY-MM-DD → [{ symbol, text, milestone, project, title }]
       const add = (map, key, value) => map.set(key, [...(map.get(key) || []), value]);
       let lanes = 0;
       let projectLane = 0; // the first lane of the project's block
-      this.#projects.forEach((project, index) => {
-        const shown = project.activities.filter(({ start, end }) => end >= first && start <= last);
-        for (const activity of shown) {
+
+      for (const [index, project] of this.#projects.entries()) {
+        for (const activity of project.activities.filter(isShown)) {
+          const firstKey = toKey(activity.start);
+          const lastKey = toKey(activity.end);
+          const title = this.#activityTitle(activity, project);
           const lane = projectLane + activity.lane;
           lanes = Math.max(lanes, lane + 1);
-          const dates = `${FORMAT.date.format(activity.start)} – ${FORMAT.date.format(activity.end)}`;
-          // Hover text on the bar and the ▼ name: work days in the whole activity, both ends included.
-          const workdays = workdaysText(workingDaysBetween(activity.start, activity.end, this.#days));
-          const title = `${activity.name ? `${activity.name} · ` : ''}${workdays} · ${dates} (${project.name})`;
-          const from = activity.start < first ? first : activity.start;
-          const to = activity.end > last ? last : activity.end;
-          for (let date = from; date <= to; date = addDays(date, 1)) {
-            add(bars, toKey(date), {
-              lane,
-              first: date.getTime() === activity.start.getTime(),
-              last: date.getTime() === activity.end.getTime(),
-              title,
-              project: index,
-            });
+
+          // One piece of the bar on each day shown.
+          const from = activity.start < shownFrom ? shownFrom : activity.start;
+          const to = activity.end > shownTo ? shownTo : activity.end;
+          for (const date of datesBetween(from, to)) {
+            const key = toKey(date);
+            add(bars, key, { lane, first: key === firstKey, last: key === lastKey, title, project: index });
           }
-          if (activity.name && activity.start >= first) {
-            add(names, toKey(activity.start), { symbol: '▼', text: activity.name, project: index, title });
+          // The name on its first day, unless that is before the months shown.
+          if (activity.name && activity.start >= shownFrom) {
+            add(names, firstKey, { symbol: '▼', text: activity.name, project: index, title });
           }
+        }
+        for (const { start: date, name } of project.milestones.filter(isShown)) {
+          add(names, toKey(date), { symbol: '▶', text: name, milestone: true, project: index });
         }
         projectLane += project.lanes;
-        for (const milestone of project.milestones) {
-          if (milestone.start < first || milestone.start > last) continue;
-          add(names, toKey(milestone.start), { symbol: '▶', text: milestone.name, milestone: true, project: index });
-        }
-      });
+      }
       return { lanes, bars, names };
+    }
+
+    /** Hover text: "Design · 9 arbejdsdage · 4. jan. 2028 – 14. jan. 2028 (Projekt Intranet)". */
+    #activityTitle({ name, start, end }, project) {
+      const workdays = workdaysText(workdaysBetween(start, end, this.#wallCalendar));
+      const dates = `${FORMAT.date.format(start)} – ${FORMAT.date.format(end)}`;
+      return [name, workdays, `${dates} (${project.name})`].filter(Boolean).join(' · ');
     }
 
     /** One month: heading, day rows, week numbers and the work-day total. `first` is its 1st. */
     #renderMonth(first, plan) {
       const section = fromTemplate(monthTemplate);
-      const days = daysInMonth(first);
+      const days = daysInMonth(first.getFullYear(), first.getMonth());
 
       this.#renderHeading(section, first);
       section.querySelector('ol').append(...days.map((date) => this.#renderDay(date, plan)));
@@ -1655,13 +1638,13 @@
 
     #renderDay(date, plan) {
       const key = toKey(date);
-      const { kind, items } = this.#days.get(key) ?? { kind: null, items: [] };
+      const { kind, items } = this.#wallCalendar.get(key) ?? { kind: null, items: [] };
 
       const row = fromTemplate(dayTemplate);
       row.dataset.date = key;
       const dayStyle = STYLED_CATEGORIES[kind]?.style;
       if (dayStyle) row.classList.add(dayStyle);
-      if (key === toKey(new Date())) {
+      if (key === toKey(today())) {
         row.classList.add('today');
         row.setAttribute('aria-current', 'date');
       }
@@ -1769,14 +1752,16 @@
     /** Work days in the month and, in the current month, how many are left. */
     #renderSummary(section, first) {
       const isCurrentMonth = first.getTime() === thisMonth().getTime();
-      const count = workingDays(first.getFullYear(), first.getMonth(), this.#days, isCurrentMonth ? today() : null);
+      const from = isCurrentMonth ? today() : null;
+      const count = countWorkdays(first.getFullYear(), first.getMonth(), this.#wallCalendar, from);
       const summary = section.querySelector('.summary');
       if (!count) summary.textContent = strings.noData;
       else summary.textContent = workdaysText(count.total);
       if (count && isCurrentMonth) summary.append(` · ${count.remaining} ${strings.left}`);
     }
 
-    // --- Printing ------------------------------------------------------------
+    // --- Printing -----------------------------------------------------------
+
     /** Print layout for the months shown: columns per page and the page's @page size. */
     get printLayout() {
       const count = this.monthCount;
@@ -1800,7 +1785,7 @@
       months.style.setProperty('--print-height', `calc(${height} - 2 * ${PRINT_MARGIN})`);
     }
 
-    // --- Phones: fitting the screen ------------------------------------------
+    // --- Phones: fitting the screen -----------------------------------------
 
     /**
      * Size the rows so the months fit the screen, upright (one month) and sideways
@@ -1848,7 +1833,7 @@
       this.shadowRoot.querySelector('nav').classList.toggle('full', isPhone() && !offer);
     }
 
-    // --- Phones: swipes ------------------------------------------------------
+    // --- Phones: swipes -----------------------------------------------------
 
     #touchStart(event) {
       this.#touch = null;
@@ -1871,14 +1856,16 @@
       const { clientX, clientY } = event.changedTouches[0];
       const dx = clientX - start.x;
       const dy = clientY - start.y;
-      const horizontal = Math.abs(dx) >= SWIPE && Math.abs(dx) > 1.5 * Math.abs(dy);
-      const vertical = Math.abs(dy) >= SWIPE && Math.abs(dy) > 1.5 * Math.abs(dx);
+      // Far enough, and clearly more in this direction than across it; a slanted drag does nothing.
+      const isSwipe = (along, across) => Math.abs(along) >= SWIPE && Math.abs(along) > 1.5 * Math.abs(across);
+      const horizontal = isSwipe(dx, dy);
+      const vertical = isSwipe(dy, dx);
       if (horizontal) this.shift(dx < 0 ? 1 : -1);
       else if (vertical && dy > 0 && start.opensMenu) this.#toggleMenu(true);
       else if (vertical && dy < 0 && !this.#panel.hidden && !start.scrollsMenu) this.#toggleMenu(false);
     }
 
-    // --- Work days between two dates (drag from a date box) ------------------
+    // --- Work days between two dates (drag from a date box) -----------------
 
     #startRange(event) {
       if (event.button !== 0 || event.isPrimary === false) return;
@@ -1935,8 +1922,8 @@
       }
 
       const tip = this.shadowRoot.querySelector('.range-tip');
-      const hasData = this.#days.size > 0;
-      const count = workingDaysBetween(fromKey(first), fromKey(last), this.#days);
+      const hasData = this.#wallCalendar.size > 0;
+      const count = workdaysBetween(fromKey(first), fromKey(last), this.#wallCalendar);
       tip.querySelector('strong').textContent = hasData ? workdaysText(count) : strings.noData;
 
       const firstDate = fromKey(first);

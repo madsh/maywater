@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 // maywater-view.js is a classic script. Outside a browser it only defines globalThis.Maywater.
 vm.runInThisContext(readFileSync(new URL('../maywater-view.js', import.meta.url), 'utf8'));
-const { toKey, parseMonth, parseCalendar, createWallCalendar, parseDays, workingDays, isWorkingDay } = globalThis.Maywater;
+const { toKey, parseMonth, parseCalendar, createWallCalendar, countWorkdays, isWorkday } = globalThis.Maywater;
 
 // Test copies, so the examples in calendars/ can be edited freely.
 const read = (name) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
@@ -19,6 +19,9 @@ function day(days, key) {
   if (!entry) return undefined;
   return { kind: entry.kind, items: entry.items.map((i) => `${i.kind}:${i.name}@${i.calendar}`) };
 }
+
+/** The wall calendar of a single .ics text. */
+const parseDays = (text) => createWallCalendar([parseCalendar(text)]);
 
 const ics = (...lines) => ['BEGIN:VCALENDAR', ...lines, 'END:VCALENDAR'].join('\r\n');
 const event = (...lines) => ['BEGIN:VEVENT', ...lines, 'END:VEVENT'].join('\r\n');
@@ -50,8 +53,8 @@ test('overlay: office calendar adds a partial day off on Friday 17th', () => {
     kind: 'PARTIAL-NON-WORKING',
     items: ['PARTIAL-NON-WORKING:Julefrokost@Kontoret'],
   });
-  assert.equal(workingDays(2027, 11, december).total, 21);
-  assert.equal(workingDays(2027, 11, both).total, 20);
+  assert.equal(countWorkdays(2027, 11, december).total, 21);
+  assert.equal(countWorkdays(2027, 11, both).total, 20);
 });
 
 test('overlay: the strictest kind wins and every source is kept', () => {
@@ -166,17 +169,17 @@ test('parser: several CATEGORIES lines count together', () => {
 });
 
 test('working days come only from the calendars', () => {
-  assert.equal(isWorkingDay(new Date(2027, 11, 24), december), false); // Juleaften
-  assert.equal(isWorkingDay(new Date(2027, 11, 4), december), false);  // Saturday, partial
-  assert.equal(isWorkingDay(new Date(2027, 11, 13), december), true);  // Luciadag is an observance
+  assert.equal(isWorkday(new Date(2027, 11, 24), december), false); // Juleaften
+  assert.equal(isWorkday(new Date(2027, 11, 4), december), false);  // Saturday, partial
+  assert.equal(isWorkday(new Date(2027, 11, 13), december), true);  // Luciadag is an observance
   // No calendars shade nothing: a Sunday is just a day.
-  assert.equal(isWorkingDay(new Date(2027, 11, 5), new Map()), true);
+  assert.equal(isWorkday(new Date(2027, 11, 5), new Map()), true);
 });
 
 test('working-day counts', () => {
   // 31 days minus 4 Saturdays, 4 Sundays, Juleaften and Nytårsaften.
-  assert.deepEqual(workingDays(2027, 11, december), { total: 21, remaining: 0 });
-  assert.equal(workingDays(2027, 11, december, new Date(2027, 11, 27)).remaining, 4);
+  assert.deepEqual(countWorkdays(2027, 11, december), { total: 21, remaining: 0 });
+  assert.equal(countWorkdays(2027, 11, december, new Date(2027, 11, 27)).remaining, 4);
   // No kinds in the month → nothing to count.
-  assert.equal(workingDays(2027, 10, december), null);
+  assert.equal(countWorkdays(2027, 10, december), null);
 });
