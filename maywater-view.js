@@ -68,15 +68,21 @@
   // Calendar data: pure functions, no DOM. Exposed as globalThis.Maywater.
   // ---------------------------------------------------------------------------
 
-  const KINDS = ['NON-WORKING', 'PARTIAL-NON-WORKING', 'OBSERVANCE'];
-  const RANK = { OBSERVANCE: 1, 'PARTIAL-NON-WORKING': 2, 'NON-WORKING': 3 };
-  const MAX_EVENT_DAYS = 366;
+  // --- Dates (always local) --------------------------------------------------
 
-  /** Local-date key in the form YYYY-MM-DD. */
+  const DAY_MS = 24 * 60 * 60 * 1000;
+
+  const twoDigits = (number) => String(number).padStart(2, '0');
+
+  /** Local date → "YYYY-MM-DD", the key for a day everywhere in this file. */
   function toKey(date) {
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    return `${date.getFullYear()}-${month}-${day}`;
+    return `${date.getFullYear()}-${twoDigits(date.getMonth() + 1)}-${twoDigits(date.getDate())}`;
+  }
+
+  /** "YYYY-MM-DD" → local date. */
+  function fromKey(key) {
+    const [year, month, day] = key.split('-').map(Number);
+    return new Date(year, month - 1, day);
   }
 
   /** "YYYY-MM" or "YYYY-MM-DD" as a *local* date at the 1st (new Date("…") would be UTC). */
@@ -92,197 +98,219 @@
     return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days);
   }
 
+  function startOfDay(date) {
+    return addDays(date, 0);
+  }
+
+  /** Every date from first to last, both included. */
+  function* datesBetween(first, last) {
+    for (let date = first; date <= last; date = addDays(date, 1)) yield date;
+  }
+
+  /** ISO week number: that of the week's Thursday, counted from 1 January. */
   function isoWeek(date) {
-    const copy = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
-    const day = copy.getUTCDay() || 7;
-    copy.setUTCDate(copy.getUTCDate() + 4 - day);
-    const yearStart = new Date(Date.UTC(copy.getUTCFullYear(), 0, 1));
-    return Math.ceil(((copy - yearStart) / 86400000 + 1) / 7);
+    const weekday = date.getDay() || 7; // Monday 1 … Sunday 7
+    const thursday = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate() + 4 - weekday));
+    const newYear = Date.UTC(thursday.getUTCFullYear(), 0, 1);
+    return Math.floor((thursday - newYear) / DAY_MS / 7) + 1;
   }
 
+  // --- Reading .ics files ----------------------------------------------------
+
+  // What a category says about a day, strictest first.
+  const KINDS = ['NON-WORKING', 'PARTIAL-NON-WORKING', 'OBSERVANCE'];
+
+  /** Commas, semicolons, backslashes and line breaks are written with a \ in front. */
   function unescapeText(value) {
-    return value.replace(/\\([\\;,nN])/g, (_, c) => (c === 'n' || c === 'N' ? '\n' : c));
+    return value.replace(/\\([\\;,nN])/g, (_, escaped) => (escaped.toLowerCase() === 'n' ? '\n' : escaped));
   }
 
-  /** DATE or DATE-TIME → { at, day, allDay }. "Z" is converted to local; floating/TZID taken as local. */
+  /** The file's lines, with continued lines (those starting with a space or tab) joined again. */
+  function unfoldLines(text) {
+    return text.replace(/\r\n|\r/g, '\n').replace(/\n[ \t]/g, '').split('\n');
+  }
+
+  /** "SUMMARY;LANGUAGE=da:Juleaften" → { property: 'SUMMARY', value: 'Juleaften' }; parameters are ignored. */
+  function parseLine(line) {
+    const colon = line.indexOf(':');
+    if (colon < 0) return null;
+    const property = line.slice(0, colon).split(';')[0].toUpperCase();
+    return { property, value: line.slice(colon + 1) };
+  }
+
+  /**
+   * "20271224" or "20271224T093000" → { at, day, allDay }: the moment, its date and
+   * whether it has no time. A time ending in Z is UTC; any other is taken as local.
+   */
   function parseDateValue(value) {
     const match = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z)?)?$/.exec((value || '').trim());
     if (!match) return null;
-    const [year, month, date, hour, minute, second] = match.slice(1, 7).map(Number);
-    const allDay = match[4] === undefined;
-    if (allDay) {
-      const day = new Date(year, month - 1, date);
-      return { at: day, day, allDay };
-    }
+    const [year, month, day, hour, minute, second] = match.slice(1, 7).map((part) => Number(part ?? 0));
+    const parts = [year, month - 1, day, hour, minute, second];
     const isUtc = Boolean(match[7]);
-    const parts = [year, month - 1, date, hour, minute, second];
     const at = isUtc ? new Date(Date.UTC(...parts)) : new Date(...parts);
-    return { at, day: new Date(at.getFullYear(), at.getMonth(), at.getDate()), allDay };
+    return { at, day: startOfDay(at), allDay: match[4] === undefined };
   }
 
+  /** The last day an event touches. DTEND is when it is over, so ending at midnight means the day before. */
+  function lastDay(start, end) {
+    if (!end) return start.day;
+    const endsAtMidnight = end.allDay || (end.at.getHours() === 0 && end.at.getMinutes() === 0);
+    const last = endsAtMidnight ? addDays(end.day, -1) : end.day;
+    return last < start.day ? start.day : last;
+  }
+
+  /** The strictest kind among an event's categories, or null. */
+  function parseKind(categories) {
+    const names = categories.split(',').map((name) => name.trim().toUpperCase());
+    return KINDS.find((kind) => names.includes(kind)) || null;
+  }
+
+  /** The properties of one VEVENT → an event, or null if it is not shown. */
   function toEvent(props) {
-    if ((props.STATUS || '').trim().toUpperCase() === 'CANCELLED') return null;
-    if ('RRULE' in props || 'RDATE' in props) return null; // no recurring events, by design
+    const isCancelled = (props.STATUS || '').trim().toUpperCase() === 'CANCELLED';
+    const isRecurring = 'RRULE' in props || 'RDATE' in props; // not supported, by design
     const start = parseDateValue(props.DTSTART);
-    if (!start) return null;
+    if (isCancelled || isRecurring || !start) return null;
 
-    const end = parseDateValue(props.DTEND);
-    let last = start.day;
-    if (end) {
-      const endsAtMidnight = end.allDay || (end.at.getHours() === 0 && end.at.getMinutes() === 0);
-      last = endsAtMidnight ? addDays(end.day, -1) : end.day;
-      if (last < start.day) last = start.day;
-    }
-
-    const categories = (props.CATEGORIES || '').split(',').map((category) => category.trim().toUpperCase());
-    const kind = KINDS.find((candidate) => categories.includes(candidate)) || null;
-    const time = start.allDay
-      ? null
-      : `${String(start.at.getHours()).padStart(2, '0')}:${String(start.at.getMinutes()).padStart(2, '0')}`;
-
-    const name = unescapeText(props.SUMMARY || '').trim();
-    return { start: start.day, end: last, time, allDay: start.allDay, kind, name };
+    return {
+      start: start.day,
+      end: lastDay(start, parseDateValue(props.DTEND)),
+      time: start.allDay ? null : `${twoDigits(start.at.getHours())}:${twoDigits(start.at.getMinutes())}`,
+      allDay: start.allDay,
+      kind: parseKind(props.CATEGORIES || ''),
+      name: unescapeText(props.SUMMARY || '').trim(),
+    };
   }
 
-  /** iCalendar text → { name, events: [{ start, end, time, kind, name }] }. */
+  /**
+   * The text of an .ics file → { name, events }. Each event is
+   * { start, end, time, allDay, kind, name }: first and last day (both included),
+   * "HH:MM" or null, and one of KINDS or null.
+   */
   function parseCalendar(text) {
-    // RFC 5545 unfolding: a line starting with space or tab continues the previous one.
-    const lines = text.replace(/\r\n|\r/g, '\n').replace(/\n[ \t]/g, '').split('\n');
     const calendar = { name: '', events: [] };
-    let props = null;
-    let depth = 0; // nested components such as VALARM
+    let props = null; // the properties of the event being read, or null between events
+    let nested = 0; // how deep inside parts of the event, such as an alarm
 
-    for (const line of lines) {
+    for (const line of unfoldLines(text)) {
       if (line === 'BEGIN:VEVENT') {
         props = {};
-        depth = 0;
-        continue;
-      }
-      if (line === 'END:VEVENT') {
+        nested = 0;
+      } else if (line === 'END:VEVENT') {
         const event = props && toEvent(props);
         if (event) calendar.events.push(event);
         props = null;
-        continue;
-      }
-      if (props && line.startsWith('BEGIN:')) depth++;
-      if (props && line.startsWith('END:')) depth--;
-
-      const colon = line.indexOf(':');
-      if (colon < 0) continue;
-      const property = line.slice(0, colon).split(';')[0].toUpperCase();
-      const value = line.slice(colon + 1);
-
-      if (!props) {
-        if (property === 'X-WR-CALNAME') calendar.name = unescapeText(value).trim();
-      } else if (depth === 0 && !(property in props)) {
-        props[property] = value;
+      } else if (props && line.startsWith('BEGIN:')) {
+        nested++;
+      } else if (props && line.startsWith('END:')) {
+        nested--;
+      } else {
+        const { property, value } = parseLine(line) ?? {};
+        if (props && property && nested === 0) props[property] ??= value; // the first one counts
+        if (!props && property === 'X-WR-CALNAME') calendar.name = unescapeText(value).trim();
       }
     }
     return calendar;
   }
 
+  // --- Days and work days ----------------------------------------------------
+
+  const MAX_EVENT_DAYS = 366; // longer events are cut off, so a wrong year can't fill the calendar
+
+  /** The strictest of two kinds; either may be null. */
+  function strictest(a, b) {
+    return KINDS.find((kind) => kind === a || kind === b) || null;
+  }
+
   /**
    * Merge calendars ({ name, events }) into a Map of YYYY-MM-DD → { kind, items }.
    * `kind` is the strictest kind any calendar gives the day; `items` lists every
-   * event touching the day as { name, time, kind, calendar }.
+   * event touching the day as { name, time, kind, calendar }, in calendar order
+   * and then by time.
    */
   function indexDays(calendars) {
     const days = new Map();
-    calendars.forEach((calendar, order) => {
-      for (const event of calendar.events) {
-        if (!event.kind && !event.name) continue;
-        let date = event.start;
-        for (let n = 0; date <= event.end && n < MAX_EVENT_DAYS; n++, date = addDays(date, 1)) {
+    for (const [order, calendar] of calendars.entries()) {
+      for (const { start, end, time, kind, name } of calendar.events) {
+        if (!kind && !name) continue; // nothing to show
+        const limit = addDays(start, MAX_EVENT_DAYS - 1);
+        for (const date of datesBetween(start, end < limit ? end : limit)) {
           const key = toKey(date);
-          let entry = days.get(key);
-          if (!entry) days.set(key, (entry = { kind: null, items: [] }));
-          if (event.kind && RANK[event.kind] > (RANK[entry.kind] || 0)) entry.kind = event.kind;
-          entry.items.push({
-            name: event.name,
-            time: n === 0 ? event.time : null,
-            kind: event.kind,
-            calendar: calendar.name || '',
-            order,
-          });
+          if (!days.has(key)) days.set(key, { kind: null, items: [] });
+          const day = days.get(key);
+          day.kind = strictest(day.kind, kind);
+          const startsToday = date === start;
+          day.items.push({ name, time: startsToday ? time : null, kind, calendar: calendar.name || '', order });
         }
       }
-    });
-    for (const entry of days.values()) {
-      entry.items.sort((a, b) => a.order - b.order || (a.time || '').localeCompare(b.time || ''));
+    }
+    for (const { items } of days.values()) {
+      items.sort((a, b) => a.order - b.order || (a.time || '').localeCompare(b.time || ''));
     }
     return days;
   }
 
+  /** The days of a single .ics text. */
   function parseDays(text) {
     return indexDays([parseCalendar(text)]);
   }
 
+  /** Only calendars make days off: without one, even a Sunday is a work day. */
   function isWorkingDay(date, days) {
     const kind = days.get(toKey(date))?.kind;
     return kind !== 'NON-WORKING' && kind !== 'PARTIAL-NON-WORKING';
   }
 
-  /** { total, remaining } work days in a month, or null if no calendar gives the month any kind. */
+  /**
+   * Work days in a month (0–11): { total, remaining }, where `remaining` counts from
+   * the date `from`. Null if no calendar says anything about the month.
+   */
   function workingDays(year, month, days, from) {
-    const prefix = toKey(new Date(year, month, 1)).slice(0, 8);
-    const hasData = [...days].some(([key, entry]) => entry.kind && key.startsWith(prefix));
-    if (!hasData) return null;
+    const dates = [...datesBetween(new Date(year, month, 1), new Date(year, month + 1, 0))];
+    if (!dates.some((date) => days.get(toKey(date))?.kind)) return null;
 
-    const last = new Date(year, month + 1, 0).getDate();
-    let total = 0;
-    let remaining = 0;
-    for (let day = 1; day <= last; day++) {
-      const date = new Date(year, month, day);
-      if (!isWorkingDay(date, days)) continue;
-      total++;
-      if (from && date >= from) remaining++;
-    }
-    return { total, remaining };
-  }
-
-  /** "YYYY-MM-DD" → local Date. */
-  function fromKey(key) {
-    const [y, m, d] = key.split('-').map(Number);
-    return new Date(y, m - 1, d);
+    const workdays = dates.filter((date) => isWorkingDay(date, days));
+    const remaining = from ? workdays.filter((date) => date >= from) : [];
+    return { total: workdays.length, remaining: remaining.length };
   }
 
   /** Work days from one date to another, both included, in either order. */
   function workingDaysBetween(a, b, days) {
-    const [from, to] = a <= b ? [a, b] : [b, a];
+    const [first, last] = a <= b ? [a, b] : [b, a];
     let count = 0;
-    for (let date = from; date <= to; date = addDays(date, 1)) {
+    for (const date of datesBetween(first, last)) {
       if (isWorkingDay(date, days)) count++;
     }
     return count;
   }
 
+  // --- Project plan ----------------------------------------------------------
+
   /**
    * The project plan in calendars ({ name, events }): every all-day event without
-   * a category. Spanning two or more dates → activity; one date → milestone.
-   * Timed events are not part of the plan.
+   * a category. Two or more dates → activity; one date → milestone.
    */
   function planItems(calendars) {
-    const activities = [];
-    const milestones = [];
-    for (const calendar of calendars) {
-      for (const event of calendar.events) {
-        if (event.kind || !event.allDay) continue;
-        const item = { start: event.start, end: event.end, name: event.name, calendar: calendar.name || '' };
-        (event.end > event.start ? activities : milestones).push(item);
-      }
-    }
-    return { activities, milestones };
+    const items = calendars.flatMap((calendar) => calendar.events
+      .filter((event) => event.allDay && !event.kind)
+      .map(({ start, end, name }) => ({ start, end, name, calendar: calendar.name || '' })));
+    return {
+      activities: items.filter(({ start, end }) => end > start),
+      milestones: items.filter(({ start, end }) => end <= start),
+    };
   }
 
   /**
-   * Give each activity the lowest lane that is free on all its days.
+   * Give each activity the lowest lane that is free on all its days, so that
+   * activities running at the same time are drawn side by side.
    * Returns { lanes, activities: [{ …, lane }] }.
    */
   function assignLanes(activities) {
     const sorted = activities
       .map((activity) => ({ ...activity }))
       .sort((a, b) => a.start - b.start || b.end - a.end);
-    const laneEnds = [];
+    const laneEnds = []; // per lane, the last day it is taken
     for (const activity of sorted) {
       let lane = laneEnds.findIndex((end) => end < activity.start);
       if (lane < 0) lane = laneEnds.length;
@@ -1114,7 +1142,7 @@
       this.#resizeObserver ??= new ResizeObserver(() => this.#updateAutoCount());
       this.#resizeObserver.observe(this);
       this.#listenToPage();
-      this.#restore();
+      this.#ready = this.#restore();
       // Phones: a swipe down at the top opens the menu, so keep the browser's
       // pull-to-refresh out of the way. Maywater owns its page, as with @page.
       pageStyle('maywater-view-touch').textContent = `@media ${PHONE} { html { overscroll-behavior-y: contain; } }`;
@@ -1158,15 +1186,11 @@
 
     attributeChangedCallback(name) {
       if (!this.isConnected) return;
-      if (name === 'id') this.#restore();
+      if (name === 'id') this.#ready = this.#restore();
       else this.render();
     }
 
-    // --- Calendars -----------------------------------------------------------
-
-    get #storageKey() {
-      return `${this.id || 'default'}:calendars`;
-    }
+    // --- Parts of the element -------------------------------------------------
 
     get #months() {
       return this.shadowRoot.querySelector('.months');
@@ -1176,6 +1200,13 @@
       return this.shadowRoot.querySelector('.panel');
     }
 
+    // --- Calendars -----------------------------------------------------------
+
+    get #storageKey() {
+      return `${this.id || 'default'}:calendars`;
+    }
+
+    /** Chrome and Edge can hand out file handles, which can be remembered; others only give the file. */
     get #canRemember() {
       return typeof window.showOpenFilePicker === 'function';
     }
@@ -1235,23 +1266,28 @@
 
     /** Read every calendar from disk again. */
     reload() {
-      this.#ready = Promise.all(this.#records.map((record) => this.#read(record))).then(() => this.#reindex());
+      return this.#readAll(this.#records);
+    }
+
+    /** Must run from a click: asks the browser for read access to remembered files. */
+    #grantAccess() {
+      const waiting = this.#records.filter((record) => record.status === 'permission');
+      return this.#readAll(waiting, { ask: true });
+    }
+
+    #readAll(records, options) {
+      this.#ready = Promise.all(records.map((record) => this.#read(record, options))).then(() => this.#reindex());
       return this.#ready;
     }
 
     /** Read one calendar's file. Never throws; the outcome is in record.status. */
     async #read(record, { ask = false } = {}) {
       try {
-        let file = record.file;
-        if (record.handle) {
-          let permission = (await record.handle.queryPermission?.({ mode: 'read' })) ?? 'granted';
-          if (permission !== 'granted' && ask) permission = await record.handle.requestPermission({ mode: 'read' });
-          if (permission !== 'granted') {
-            record.status = 'permission';
-            return;
-          }
-          file = await record.handle.getFile();
+        if (record.handle && !(await this.#mayRead(record.handle, ask))) {
+          record.status = 'permission';
+          return;
         }
+        const file = record.handle ? await record.handle.getFile() : record.file;
         record.calendar = parseCalendar(await file.text());
         record.status = record.calendar.events.length ? 'ok' : 'empty';
       } catch {
@@ -1260,103 +1296,102 @@
       }
     }
 
+    /** Is reading this file allowed? With `ask`, the browser asks the viewer if needed. */
+    async #mayRead(handle, ask) {
+      let permission = (await handle.queryPermission?.({ mode: 'read' })) ?? 'granted';
+      if (permission !== 'granted' && ask) permission = await handle.requestPermission({ mode: 'read' });
+      return permission === 'granted';
+    }
+
+    /** "Åbn .ics-fil…": the browser's file picker, or a plain file input where files can't be remembered. */
     #pickFiles() {
-      if (!this.#canRemember) {
-        this.shadowRoot.querySelector('input[type=file]').click();
-        return;
+      if (this.#canRemember) this.#ready = this.#pickHandles();
+      else this.shadowRoot.querySelector('input[type=file]').click(); // continues in #onMenuChange
+    }
+
+    async #pickHandles() {
+      let handles;
+      try {
+        handles = await window.showOpenFilePicker({
+          multiple: true,
+          types: [{ description: 'iCalendar', accept: { 'text/calendar': ['.ics'] } }],
+        });
+      } catch {
+        return; // picker cancelled
       }
-      this.#ready = (async () => {
-        let handles;
-        try {
-          handles = await window.showOpenFilePicker({
-            multiple: true,
-            types: [{ description: 'iCalendar', accept: { 'text/calendar': ['.ics'] } }],
-          });
-        } catch {
-          return; // picker cancelled
-        }
-        await this.#addAll(handles);
-      })();
-      return this.#ready;
+      await this.#addAll(handles);
     }
 
-    /** Must run from a click: asks the browser for read access to remembered files. */
-    #grantAccess() {
-      const waiting = this.#records.filter((record) => record.status === 'permission');
-      this.#ready = Promise.all(waiting.map((record) => this.#read(record, { ask: true })))
-        .then(() => this.#reindex());
-      return this.#ready;
-    }
-
+    /** Bring back the calendars remembered from last time. */
     async #restore() {
       const key = this.#storageKey;
       this.#records = [];
-      const load = (async () => {
-        let saved = [];
-        try {
-          saved = (await globalThis.Maywater.handleStore.get(key)) || [];
-        } catch {
-          // IndexedDB unavailable or blocked: start empty.
-        }
-        if (key !== this.#storageKey) return;
-        const restored = saved
-          .filter((entry) => entry?.handle)
-          .map(({ id, handle, visible }) => newRecord({ id, handle, fileName: handle.name, visible: visible !== false }));
-        // Keep anything opened while the remembered list was loading.
-        const addedMeanwhile = this.#records;
-        this.#records = [...restored, ...addedMeanwhile];
-        this.#reindex();
-        await Promise.all(restored.map((record) => this.#read(record)));
-        if (addedMeanwhile.length) this.#commit();
-        else this.#reindex();
-      })();
-      this.#ready = load;
-      return load;
+      const saved = await this.#loadSaved(key);
+      if (key !== this.#storageKey) return; // the element got another id meanwhile
+
+      const restored = saved
+        .filter((entry) => entry?.handle)
+        .map(({ id, handle, visible }) => (
+          newRecord({ id, handle, fileName: handle.name, visible: visible !== false })
+        ));
+      const addedMeanwhile = this.#records; // opened while the remembered list was loading
+      this.#records = [...restored, ...addedMeanwhile];
+      this.#reindex();
+
+      await Promise.all(restored.map((record) => this.#read(record)));
+      if (addedMeanwhile.length) this.#commit();
+      else this.#reindex();
     }
 
-    /** Persist the list (handles + visibility), then redraw and notify. */
-    #commit() {
-      const saved = this.#records
-        .filter((record) => record.handle)
-        .map(({ id, handle, visible }) => ({ id, handle, visible }));
-      const failed = () => {
-        this.#message = strings.saveError;
-        this.#renderMenu();
-      };
-      this.#message = '';
+    async #loadSaved(key) {
       try {
-        Promise.resolve(globalThis.Maywater.handleStore.set(this.#storageKey, saved)).catch(failed);
+        return (await globalThis.Maywater.handleStore.get(key)) || [];
       } catch {
-        failed();
+        return []; // IndexedDB unavailable or blocked: start empty
       }
+    }
+
+    /** The list changed: remember it and redraw. */
+    #commit() {
+      this.#message = '';
+      this.#save();
       this.#reindex();
     }
 
-    /** The records changed: work out the days and projects again, and redraw. */
+    /** Remember the file handles and which are ticked. Plain files can't be remembered. */
+    async #save() {
+      const saved = this.#records
+        .filter((record) => record.handle)
+        .map(({ id, handle, visible }) => ({ id, handle, visible }));
+      try {
+        await globalThis.Maywater.handleStore.set(this.#storageKey, saved);
+      } catch {
+        this.#message = strings.saveError;
+        this.#renderMenu();
+      }
+    }
+
+    /** The calendars changed: work out the days and projects again, and redraw. */
     #reindex() {
-      const visible = this.#records.filter((record) => record.visible && record.calendar);
-      const shown = visible.map((record) => ({ ...record.calendar, name: record.calendar.name || record.fileName }));
+      const shown = this.#records
+        .filter((record) => record.visible && record.calendar)
+        .map(({ id, calendar, fileName }) => ({ id, name: calendar.name || fileName, events: calendar.events }));
       this.#days = indexDays(shown);
-      this.#projects = [];
-      this.#extraProjects = new Set();
-      visible.forEach((record, i) => {
-        const { activities, milestones } = planItems([shown[i]]);
-        if (!activities.length && !milestones.length) return;
-        if (this.#projects.length < MAX_PROJECTS) {
-          this.#projects.push({ id: record.id, name: shown[i].name, activities, milestones });
-        } else {
-          this.#extraProjects.add(record.id);
-        }
-      });
+
+      const projects = shown
+        .map((calendar) => ({ id: calendar.id, name: calendar.name, ...planItems([calendar]) }))
+        .filter(({ activities, milestones }) => activities.length || milestones.length);
+      this.#projects = projects.slice(0, MAX_PROJECTS);
+      this.#extraProjects = new Set(projects.slice(MAX_PROJECTS).map(({ id }) => id));
       this.render();
     }
+
+    // --- Navigation and menu -------------------------------------------------
 
     #toggleMenu(open = this.#panel.hidden) {
       this.#panel.hidden = !open;
       this.shadowRoot.querySelector('.burger').setAttribute('aria-expanded', String(open));
     }
-
-    // --- Navigation ----------------------------------------------------------
 
     /** As many months as fit the width, unless the page asks for a number. */
     get #isAutoMonths() {

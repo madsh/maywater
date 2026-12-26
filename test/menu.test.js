@@ -203,6 +203,32 @@ test('views with different ids keep separate calendar lists', async () => {
   assert.equal(b.calendars.length, 0);
 });
 
+test('changing the id switches to that list, and `ready` waits for it', async () => {
+  await mount({ id: 'work', datetime: '2027-12' }, { calendars: [KONTOR] });
+  const view = await mount({ id: 'home', datetime: '2027-12' }, { keepStore: true });
+  view.id = 'work';
+  await view.ready;
+  assert.equal(statusOf(view, KONTOR), '');
+  assert.equal(view.calendars[0].status, 'ok');
+});
+
+test('the menu says so when the browser cannot remember the calendars', async () => {
+  const store = window.Maywater.handleStore;
+  const failures = [() => { throw new Error('blocked'); }, () => Promise.reject(new Error('full'))];
+  for (const set of failures) {
+    window.Maywater.handleStore = { ...store, set };
+    try {
+      const view = await mount({ datetime: '2027-12' });
+      await view.addCalendar(fakeHandle(DK));
+      await new Promise((resolve) => setTimeout(resolve));
+      assert.match(panel(view).textContent, /Kunne ikke huske kalenderne/);
+      assert.equal(view.calendars.length, 1, 'still shown');
+    } finally {
+      window.Maywater.handleStore = store;
+    }
+  }
+});
+
 test('without the File System Access API: a plain file input, this session only', async () => {
   const view = await mount({ datetime: '2027-12' });
   assert.equal(panel(view).querySelector('.hint').textContent,
