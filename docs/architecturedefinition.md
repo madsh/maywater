@@ -103,7 +103,7 @@ Maywater is meant to be the only component on the page, so it owns the page's pr
 - "Udskriv…" in the ☰ menu opens the print dialog.
 
 ### Calendar format
-Standard iCalendar. Each `VEVENT` covers one day or a range (`DTSTART` / `DTEND`, end date exclusive; timed events count on the days they touch).
+Standard iCalendar. Each `VEVENT` covers one day or a range (`DTSTART` and `DTEND`, end date exclusive, or `DURATION`; timed events count on the days they touch).
 
 | `CATEGORIES` | Shown as | Work day? |
 |---|---|---|

@@ -33,7 +33,8 @@
 //   (which can also save as PDF).
 //
 // Calendars (.ics)
-//   Each VEVENT covers one day or a range (DTSTART / DTEND, DTEND exclusive).
+//   Each VEVENT covers one day or a range (DTSTART and DTEND or DURATION;
+//   DTEND is exclusive).
 //   CATEGORIES:NON-WORKING          day shaded grey, not a work day
 //   CATEGORIES:PARTIAL-NON-WORKING  day label shaded grey, not a work day
 //   CATEGORIES:OBSERVANCE           name shown, still a work day
@@ -223,7 +224,9 @@
 
   /** "SUMMARY;LANGUAGE=da:Juleaften" → { property: 'SUMMARY', value: 'Juleaften' }; parameters are ignored. */
   function parseLine(line) {
-    const colon = line.indexOf(':');
+    // The value follows the first colon that is not inside quotes, as in ALTREP="http://…".
+    const withoutQuotes = line.replace(/"[^"]*"/g, (quoted) => ' '.repeat(quoted.length));
+    const colon = withoutQuotes.indexOf(':');
     if (colon < 0) return null;
     const property = line.slice(0, colon).split(';')[0].toUpperCase();
     return { property, value: line.slice(colon + 1) };
@@ -241,6 +244,18 @@
     const isUtc = Boolean(match[7]);
     const at = isUtc ? new Date(Date.UTC(...parts)) : new Date(...parts);
     return { at, day: startOfDay(at), allDay: match[4] === undefined };
+  }
+
+  /** When an event is over if it has a DURATION ("P3D", "P2W", "PT1H30M") instead of DTEND, or null. */
+  function addDuration(start, duration) {
+    const match = /^\+?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/.exec((duration || '').trim());
+    if (!match) return null;
+    const [weeks, days, hours, minutes, seconds] = match.slice(1).map((part) => Number(part ?? 0));
+    const at = new Date(start.at);
+    at.setDate(at.getDate() + 7 * weeks + days);
+    at.setHours(at.getHours() + hours, at.getMinutes() + minutes, at.getSeconds() + seconds);
+    if (Number.isNaN(at.getTime())) return null; // longer than dates can go
+    return { at, day: startOfDay(at), allDay: start.allDay };
   }
 
   /** The last day an event touches. DTEND is when it is over, so ending at midnight means the day before. */
@@ -263,10 +278,11 @@
     const isRecurring = 'RRULE' in props || 'RDATE' in props; // not supported, by design
     const start = parseDateValue(props.DTSTART);
     if (isCancelled || isRecurring || !start) return null;
+    const end = parseDateValue(props.DTEND) ?? addDuration(start, props.DURATION);
 
     return {
       start: start.day,
-      end: lastDay(start, parseDateValue(props.DTEND)),
+      end: lastDay(start, end),
       time: start.allDay ? null : `${twoDigits(start.at.getHours())}:${twoDigits(start.at.getMinutes())}`,
       allDay: start.allDay,
       kind: parseKind(props.CATEGORIES || ''),
@@ -298,8 +314,13 @@
         nested--;
       } else {
         const { property, value } = parseLine(line) ?? {};
-        if (props && property && nested === 0) props[property] ??= value; // the first one counts
-        if (!props && property === 'X-WR-CALNAME') calendar.name = unescapeText(value).trim();
+        if (!props) {
+          if (property === 'X-WR-CALNAME') calendar.name = unescapeText(value).trim();
+        } else if (property && nested === 0) { // not the text of an alarm
+          // Categories may be spread over several lines; of anything else, the first counts.
+          if (property === 'CATEGORIES' && property in props) props[property] += `,${value}`;
+          else props[property] ??= value;
+        }
       }
     }
     return calendar;

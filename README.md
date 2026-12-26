@@ -71,7 +71,7 @@ END:VCALENDAR
 ```
 
 - `SUMMARY` is the name shown on the day (optional). `X-WR-CALNAME` names the calendar in the menu; otherwise the file name is used.
-- A range uses `DTEND` (the end date is not included). Timed events count on the days they touch.
+- A range uses `DTEND` (the end date is not included) or a length, such as `DURATION:P3D` for three days. Timed events count on the days they touch.
 - Several calendars can be shown at once — for example a national calendar plus a team calendar. All shading is the same grey; where calendars disagree, the strictest category wins.
 - Recurring events (`RRULE`) are ignored on purpose: blocking many days should take the effort of listing each one.
 - Events without one of the three categories are a project plan; see below.

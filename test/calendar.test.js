@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 // maywater-view.js is a classic script. Outside a browser it only defines globalThis.Maywater.
 vm.runInThisContext(readFileSync(new URL('../maywater-view.js', import.meta.url), 'utf8'));
-const { parseMonth, parseCalendar, createWallCalendar, parseDays, workingDays, isWorkingDay } = globalThis.Maywater;
+const { toKey, parseMonth, parseCalendar, createWallCalendar, parseDays, workingDays, isWorkingDay } = globalThis.Maywater;
 
 // Test copies, so the examples in calendars/ can be edited freely.
 const read = (name) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
@@ -121,6 +121,48 @@ test('parser: timed and multi-day events', () => {
   assert.ok(!days.has('2027-12-17'), 'DTEND date is exclusive');
   assert.ok(!days.has('2027-12-21'), 'ending at midnight does not touch the next day');
   assert.equal(days.get('2027-12-01').items[0].name, 'Med alarm');
+});
+
+/** The one event in a file with these lines, as [first day, last day, name, kind]. */
+function only(...lines) {
+  const { events } = parseCalendar(ics(event(...lines)));
+  assert.equal(events.length, 1);
+  const [{ start, end, name, kind }] = events;
+  return [toKey(start), toKey(end), name, kind];
+}
+
+test('parser: a colon or semicolon inside quotes belongs to the parameter', () => {
+  assert.deepEqual(
+    only('DTSTART;TZID="Europe:Copenhagen;x":20271224T090000', 'SUMMARY;ALTREP="http://x.dk/a;b":Fest'),
+    ['2027-12-24', '2027-12-24', 'Fest', null],
+  );
+  // Quotes in the text itself, and a quote that is never closed, are left alone.
+  assert.equal(only('DTSTART:20271224', 'SUMMARY:Se "a:b" og "c')[2], 'Se "a:b" og "c');
+  assert.equal(only('DTSTART:20271224', 'SUMMARY;X="a:Fest')[2], 'Fest');
+});
+
+test('parser: DURATION gives the length when there is no DTEND', () => {
+  const lastDay = (start, ...lines) => only(`DTSTART${start}`, ...lines)[1];
+  const allDay = ';VALUE=DATE:20271206';
+  assert.equal(lastDay(allDay, 'DURATION:P1D'), '2027-12-06');
+  assert.equal(lastDay(allDay, 'DURATION:P3D'), '2027-12-08');
+  assert.equal(lastDay(allDay, 'DURATION:P2W'), '2027-12-19');
+  assert.equal(lastDay(allDay, 'DURATION:PT24H'), '2027-12-06');
+  assert.equal(lastDay(':20271206T220000', 'DURATION:PT1H30M'), '2027-12-06');
+  assert.equal(lastDay(':20271206T220000', 'DURATION:PT2H'), '2027-12-06', 'ends at midnight');
+  assert.equal(lastDay(':20271206T220000', 'DURATION:+P1DT3H'), '2027-12-08');
+  assert.equal(lastDay(allDay, 'DURATION:P3D', 'DTEND;VALUE=DATE:20271208'), '2027-12-07', 'DTEND wins');
+  for (const wrong of ['-P3D', 'P', 'three days', 'P999999999999D']) {
+    assert.equal(lastDay(allDay, `DURATION:${wrong}`), '2027-12-06', wrong);
+  }
+});
+
+test('parser: several CATEGORIES lines count together', () => {
+  assert.equal(only('DTSTART:20271224', 'CATEGORIES:Work', 'CATEGORIES:NON-WORKING')[3], 'NON-WORKING');
+  assert.equal(only('DTSTART:20271224', 'CATEGORIES:', 'CATEGORIES:OBSERVANCE')[3], 'OBSERVANCE');
+  assert.equal(only('DTSTART:20271224', 'CATEGORIES:OBSERVANCE', 'CATEGORIES:NON-WORKING')[3], 'NON-WORKING');
+  // Any other property counts the first time only.
+  assert.equal(only('DTSTART:20271224', 'SUMMARY:Første', 'SUMMARY:Anden')[2], 'Første');
 });
 
 test('working days come only from the calendars', () => {
