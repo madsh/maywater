@@ -1,56 +1,25 @@
 # Architecture Definition
 
 ## Overview
-Maywater is a browser-native calendar prototype organized around a static HTML shell, CSS styling layer, and JavaScript DOM renderer. The project prioritizes semantic HTML, lightweight structure, and a traditional Danish month layout with a compact visual rhythm.
+Maywater is a single web component, `<maywater-view>`, that draws calendar months in the traditional Danish layout: one column per month, one row per day. It has no dependencies and no build step.
 
 ## Principles
-- Browser-native first: avoid framework dependencies and use native browser APIs wherever practical.
-- Semantically clear markup: use custom element-like structure where possible, captioning month and day labels through generated DOM nodes.
-- Template reuse: keep repeated day markup declarative and lightweight by cloning templates for per-day fragments.
-- Single-source styling: separate CSS concerns from data generation rules and reduce the DOM to the essential contents.
-- Offline mindset: open `index.html` directly from the file system (`file://`). No server, no build step, no runtime dependencies.
+- **Browser-native.** Web component, shadow DOM, templates and CSS; no framework.
+- **Offline.** Opens straight from the file system (`file://`). No server is needed, and nothing is sent anywhere.
+- **Nothing built in.** Countries, organisations and people work differently, so days off, holidays and names all come from `.ics` files.
+- **One file.** HTML, CSS and JavaScript stay together in `maywater-view.js`, each in its own part of the file.
+- **Little ink.** Shading, names and bars carry the information; lines and boxes are left out.
 
-## Proposed Components
-### HTML Shell
-The project includes a minimal root HTML page with a custom element called maywater-view.
+## How it works
+Maywater follows the idea of a wall calendar from the shop:
 
-### Webcomponent
-Should declare custom element. Should be using template and slots, specifically for the day element. 
+1. **Read.** `parseCalendar` turns each `.ics` file into a list of events.
+2. **Preprint.** `createWallCalendar` combines the events that have a known category into one wall calendar: which days are shaded, and what they are called.
+3. **Fill in.** `fillWallCalendar` finds what you would write on it yourself: activities and milestones. `sortLanes` places overlapping activities side by side.
+4. **Draw.** `render` copies a template for each month and day and fills in the text. It draws everything again after each change; there are no partial updates.
+5. **Count.** `isWorkday` decides whether a day counts, for the totals under the months and for the days you drag across.
 
-### Styling Layer
-The styling layer in CSS should emphasize the traditional Danish month style, regular square cells, visual distinctions for weekends, and a clean, print-friendly font family. Specific classes for workday, weekend, sunday and holidays. 
-
-
-
-
-
-## Data Model
-The data model revolves around:
-- Year and month objects
-- Weekday indexes and date ranges
-- Holiday names and calendar notes
-- Working-day and non-working-day classification
-- Month and day metadata used for custom element attributes such as `name` and `datetime`
-
-## Interaction Flow
-1. Load the static HTML page.
-2. Initialize calendar state for the current month.
-3. Generate month and day nodes in the DOM.
-4. Support previous, next, and today navigation.
-5. Display the month-note total of working days below the month grid.
-
-## Technical Stack
-- HTML
-- CSS
-- JavaScript
-- No server: runs from `file://` in a local browser
-
-## Future Extensions
-- Support more than one month in a visual half-year view.
-- Expand holiday data and country rules.
-- Move from generated DOM tables to custom semantic elements and templates.
-- Introduce accessible ARIA-friendly labels and print-friendly rendering.
-
+`maywater-view.js` has four parts, in this order: the calendar functions, the templates (all the HTML except the project bars), the element, and last the stylesheet (`stylesheet()`), where phones and print come at the end.
 
 ## Example usage
 
@@ -60,13 +29,13 @@ The data model revolves around:
 ```
 Calendars are then opened from the ☰ menu.
 
-## Current Implementation
+## Files
 
 ```
 index.html        demo page (page styles inline)
-maywater-view.js    the whole component: one classic script
+maywater-view.js  the whole component: one classic script
 calendars/        example .ics files
-docs/             these documents and the mockup
+docs/             these documents, the mockup and the screenshot
 test/             tests and their tooling (jsdom), kept out of the root
 ```
 
@@ -78,6 +47,9 @@ Tests: `cd test && npm install && npm test`.
 - `datetime` — first month shown, `YYYY-MM` or `YYYY-MM-DD` (default: current month)
 - `months` — number of months, or `auto` to fill available width (default). On a phone in landscape (`(pointer: coarse) and (orientation: landscape) and (max-height: 500px)`), `auto` shows six months with the text scaled to fit; upright, the width gives one month
 - `id` — optional; views with different ids keep separate calendar lists
+
+### Today
+Today is an inverted row, and the current month also shows how many work days are left. Both are worked out when the months are drawn; there is no clock. If the page has been open since before midnight, reload it. Coming back to the window does the same, because the calendars are read again then.
 
 ### Phones
 On a phone (`(pointer: coarse)` and at most 500px wide or tall) the nav buttons are out of sight, but still available to VoiceOver. Touch gestures on the component: a horizontal swipe (≥ 50px, mostly sideways) moves a month; a downward swipe starting at the top of the page opens the menu, which then shows ‹ I dag › buttons and sits fixed at the top of the screen; an upward swipe closes it. A touch that starts on a date box is drag-to-count, not a swipe. The page's pull-to-refresh is switched off (`overscroll-behavior-y: contain`) so the downward swipe reaches the menu. The months are fitted to the visible screen, one month upright (`(pointer: coarse) and (orientation: portrait) and (max-width: 500px)`) and six sideways: the screen height less the page margin (assumed equal above and below), nav, heading and work-day total, shared by 31 equal rows (`--fit-row`, screen only), recalculated on window resize. While they fit, the page can't be dragged (`touch-action: pinch-zoom` on the root element): dragging only opens or closes the menu. This also matters because Safari on iPhone reports a shorter screen while a pulled-down page bounces, which would shrink the rows. A menu taller than the screen scrolls by itself. In a browser tab that supports it, an icon in the top right corner goes full screen (browsers only allow this from a tap); it is hidden when opened from the Home Screen. In full screen, Safari uses the downward swipe to leave and pages can't prevent that, so the swipe doesn't open the menu there. Whenever the full-screen icon isn't shown, the corner has ☰ instead. While pinched larger, the page can be dragged around and swipes are off.

@@ -39,12 +39,12 @@ Maywater remembers which files you opened. After a browser restart Chrome may as
 | Only the day label grey | Partial day off (traditional Saturday, half days) |
 | Large, very faint number | ISO week number, over that week's Monday–Saturday (clear of the dates and Sundays; hidden on grey days off). A week split between two months is cut off at the month's edge. |
 | Name next to the date | Holiday or observance, e.g. Luciadag |
-| Black row with white text | Today |
+| Black row with white text (the reverse in dark mode) | Today. If the page has been open since yesterday, reload it to move on. |
 | Count under each month | Work days in that month (and how many are left, in the current month). Always in the same place: shorter months leave the missing rows empty. |
 
 Hover over a grey date (or focus it with Tab) to see which calendar made it grey.
 
-To count work days between two dates, press on a date (its weekday letter or number) and drag to the other date, across months if you like. A tooltip next to the pointer shows the number of work days, counting both the first and the last day, and the range is tinted a pale red until you let go (or press Esc).
+To count work days between two dates, press on a date (its weekday letter or number) and drag to the other date, across months if you like. A tooltip next to the pointer shows the number of work days, counting both the first and the last day, and the range is tinted a pale red until you let go (or press Esc). This needs a mouse, pen or finger; there is no keyboard shortcut for it yet.
 
 ## Calendar files
 
@@ -80,8 +80,8 @@ END:VCALENDAR
 
 An all-day event without `CATEGORIES` is part of a project plan:
 
-- If it covers **two or more dates**, it's an **activity**, drawn as a soft red bar down its days along the right edge of the month (on top of everything else), with **▼ Name** on the first day (the ▼ in the bar colour, the name in dark red). Overlapping activities get their own lanes. Hover over a bar or the ▼ name to see the activity's name, its number of work days (start and end included) and its dates.
-- If it's on a **single date**, it's a **milestone**, shown as **▶ Name** on that day (the activity's ▼ turned a quarter turn): the ▶ in the bar colour, the name in the same darker project colour as activity names. Dates themselves always stay grey.
+- If it covers **two or more dates**, it's an **activity**, drawn as a bar in the project's colour down its days along the right edge of the month (on top of everything else), with **▼ Name** on the first day (the ▼ in the bar colour, the name in a darker shade of the same colour). Overlapping activities get their own lanes. Hover over a bar or the ▼ name to see the activity's name, its number of work days (start and end included) and its dates.
+- If it's on a **single date**, it's a **milestone**, shown as **▶ Name** on that day (the activity's ▼ turned a quarter turn): the ▶ in the bar colour, the name in the darker shade. Dates themselves always stay grey.
 - Timed events (meetings) are not part of the plan and are not drawn.
 
 Each calendar file with plan events is a **project**. Up to three projects are shown at once, in the order they're listed in ☰: the first in vermillion, the second in blue, the third in bluish green (the Okabe-Ito colours, which stay distinguishable with colour blindness). ☰ shows each project's colour next to its name, and a grey square for the other calendars. Each project keeps its bars together, the first one along the right edge. A fourth project is not drawn and is marked **maks. 3 projekter** in ☰; hide one of the others to show it. Hovering over a bar also names its project, so colour is never the only cue.
