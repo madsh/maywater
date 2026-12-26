@@ -4,6 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Maywater</title>
+  <!-- Added to a phone's Home Screen, it opens without the browser's address bar. -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Maywater">
+  <link rel="apple-touch-icon" href="icon.png">
+  <meta name="theme-color" content="#fffff8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#161616" media="(prefers-color-scheme: dark)">
   <style>
     :root { color-scheme: light dark; }
     body {
@@ -16,6 +23,7 @@
     @media (prefers-color-scheme: dark) {
       body { background: #161616; color: #ddd; }
     }
+    @media (pointer: coarse) and (max-height: 500px) { body { padding: 8px; } } /* a phone turned sideways */
     main { max-width: 90rem; margin: 0 auto; }
     @media print { body { padding: 0; background: #fff; } }
   </style>

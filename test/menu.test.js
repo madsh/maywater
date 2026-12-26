@@ -42,6 +42,12 @@ test('the burger toggles the menu; Escape and outside clicks close it', async ()
   burger(view).click();
   document.body.click();
   assert.equal(panel(view).hidden, true);
+
+  burger(view).click();
+  panel(view).querySelector('h3').click();  // inside the menu: stays open
+  assert.equal(panel(view).hidden, false);
+  view.shadowRoot.querySelector('li[data-date="2027-12-15"] .note').click();  // on the calendar itself
+  assert.equal(panel(view).hidden, true);
 });
 
 test('an empty menu says there are no calendars yet', async () => {

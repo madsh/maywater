@@ -491,9 +491,10 @@
     @media ${PHONE} {
       nav > button, nav > .burger { display: none; } /* .burger has its own display rule */
       nav { margin-bottom: 0; }
-      .panel { position: fixed; top: 0.5em; left: 0.5em; right: 0.5em; width: auto; }
+      /* The page is held still, so a menu taller than the screen scrolls by itself. */
+      .panel { position: fixed; top: 0.5em; left: 0.5em; right: 0.5em; width: auto; max-height: calc(100dvh - 1em); overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; }
       .panel .today-action { display: inline-block; }
-      .months { touch-action: pan-y; }
+      .months { touch-action: pan-y pinch-zoom; }
     }
 
     /* Months */
@@ -503,13 +504,14 @@
       gap: 1.5em 1em;
       align-items: start;
     }
-    /* A phone turned sideways: six months across, text scaled so they fit the width. */
-    /* A phone held upright: rows sized so the whole month fits the screen (set by
-       #fitToViewport); screen only, so printing keeps its own row heights. */
+    /* Phones: rows sized so whole months fit the screen (set by #fitToViewport);
+       screen only, so printing keeps its own row heights. */
     @media screen {
       .months.fit ol > li { height: var(--fit-row); min-height: 0; line-height: var(--fit-row); }
       .months.fit .note { line-height: var(--fit-row); }
+      .months.fit .symbol svg { margin-top: -0.5em; } /* taller than a tight row: don't let it push the name down */
     }
+    /* A phone turned sideways: six months across, text scaled so they fit the width. */
     .months.phone-landscape {
       grid-template-columns: repeat(${PHONE_LANDSCAPE_MONTHS}, minmax(0, 1fr));
       font-size: min(1em, calc((100vw - 2.5rem) / ${PHONE_LANDSCAPE_MONTHS * MIN_MONTH_WIDTH_EM + PHONE_LANDSCAPE_MONTHS - 1}));
@@ -911,11 +913,12 @@
     #extraProjects = new Set();
     #message = '';
     #ready = Promise.resolve();
+    // Outside the bar and its menu — the months count as outside (on a phone they fill the screen).
     #onDocumentClick = (event) => {
-      if (!event.composedPath().includes(this)) this.#toggleMenu(false);
+      if (!event.composedPath().includes(this.shadowRoot.querySelector('nav'))) this.#toggleMenu(false);
     };
     #onFocus = () => this.reload();
-    #touch = null; // { x, y, atTop, onDate } while a finger is down (phones)
+    #touch = null; // { x, y, atTop, onDate, scrollsMenu } while a finger is down (phones)
     #printing = false;
     #onBeforePrint = () => { this.#printing = true; };
     #onAfterPrint = () => { this.#printing = false; };
@@ -1008,6 +1011,7 @@
       window.removeEventListener('beforeprint', this.#onBeforePrint);
       window.removeEventListener('afterprint', this.#onAfterPrint);
       window.removeEventListener('resize', this.#onWindowResize);
+      document.documentElement.style.touchAction = '';
       this.#endRange();
     }
 
@@ -1275,23 +1279,32 @@
     }
 
     /**
-     * On a phone held upright, size the rows so the month fits the visible screen:
-     * the screen height, less the page margin above (taken as the same below), the
-     * nav, the month heading and the work-day total, shared by 31 rows.
+     * On a phone, size the rows so the months fit the visible screen, upright (one
+     * month) and sideways (six): the screen height, less the page margin above
+     * (taken as the same below), the nav, the month heading and the work-day
+     * total, shared by 31 rows. With nothing to scroll, the page is also held
+     * still: dragging only opens or closes the menu. (While a pulled-down page
+     * bounces, Safari reports a shorter screen, and the rows would shrink with it.)
      */
     #fitToViewport() {
       const months = this.shadowRoot.querySelector('.months');
-      const fit = isPhonePortrait();
+      const sideways = months.classList.contains('phone-landscape');
+      const fit = sideways || isPhonePortrait();
       months.classList.toggle('fit', fit);
       const section = months.querySelector('section');
       const list = section?.querySelector('ol');
-      const screen = window.visualViewport?.height || window.innerHeight;
+      const zoom = window.visualViewport; // its height shrinks when pinched larger
+      const screen = zoom ? zoom.height * zoom.scale : window.innerHeight;
+      const page = document.documentElement.style;
+      page.touchAction = '';
       if (!fit || !list || !screen) return;
       const margin = this.getBoundingClientRect().top + window.scrollY;
       const nav = this.shadowRoot.querySelector('nav').offsetHeight;
       const overhead = section.offsetHeight - list.offsetHeight; // heading and total
       const row = (screen - 2 * margin - nav - overhead) / ROWS;
-      months.style.setProperty('--fit-row', `${Math.max(12, row)}px`);
+      const least = sideways ? 6 : 12; // sideways the text is about half the size
+      months.style.setProperty('--fit-row', `${Math.max(least, row)}px`);
+      if (row >= least && (sideways || this.monthCount === 1)) page.touchAction = 'pinch-zoom'; // no panning
     }
 
     // --- Swipes (phones) -----------------------------------------------------
@@ -1301,7 +1314,9 @@
       if (event.touches.length !== 1 || !isPhone()) return;
       const { clientX: x, clientY: y } = event.touches[0];
       const onDate = event.composedPath().some((node) => node.classList?.contains('label')); // drag-to-count
-      this.#touch = { x, y, atTop: (window.scrollY || 0) <= 0, onDate };
+      const panel = this.#panel;
+      const scrollsMenu = panel.scrollHeight > panel.clientHeight && event.composedPath().includes(panel);
+      this.#touch = { x, y, atTop: (window.scrollY || 0) <= 0, onDate, scrollsMenu };
     }
 
     /** Left/right: next/previous month. Down at the top of the page: open the menu; up: close it. */
@@ -1316,7 +1331,7 @@
       const vertical = Math.abs(dy) >= SWIPE && Math.abs(dy) > 1.5 * Math.abs(dx);
       if (horizontal) this.shift(dx < 0 ? 1 : -1);
       else if (vertical && dy > 0 && start.atTop) this.#toggleMenu(true);
-      else if (vertical && dy < 0 && !this.#panel.hidden) this.#toggleMenu(false);
+      else if (vertical && dy < 0 && !this.#panel.hidden && !start.scrollsMenu) this.#toggleMenu(false);
     }
 
     // --- Work days between two dates (drag from a date box) ------------------

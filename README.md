@@ -24,9 +24,10 @@ Maywater remembers which files you opened. After a browser restart Chrome may as
 
 ## On a phone
 
-- Upright, Maywater shows one month, fitted to the screen so there's nothing to scroll; turned sideways, six.
+- Upright, Maywater shows one month; turned sideways, six. Both are fitted to the screen, so there's nothing to scroll and the page stays still when you drag.
 - There are no buttons: **swipe left or right** for the next or previous month, and **swipe down** from the top of the page for the menu, which then also has **I dag**. Swipe up or tap outside to close it.
 - To count work days, press on a date (its weekday letter or number) and drag, as on a computer.
+- **Without the address bar:** on an iPhone, open the page in Safari, choose **Share → Add to Home Screen** and open Maywater from its icon. It still needs a connection to open.
 
 ## Reading the calendar
 
@@ -142,6 +143,7 @@ Colours can be changed with the CSS custom properties `--maywater-text`, `--mayw
 
 ```
 index.html          demo page
+icon.png            Home Screen icon
 maywater-view.js    the whole component — one classic script, no dependencies
 calendars/          example calendars
 docs/               system and architecture definitions, screenshot

@@ -35,6 +35,8 @@ test('a phone turned sideways shows six months, scaled to fit', async () => {
   view.removeAttribute('months');
   assert.equal(sections(view), 6);
   assert.ok(months(view).classList.contains('phone-landscape'));
+  assert.ok(months(view).classList.contains('fit'));           // and the height,
+  assert.equal(document.documentElement.style.touchAction, 'pinch-zoom'); // so nothing scrolls
   view.remove();
   landscape = false;
 });
@@ -45,7 +47,15 @@ test('a phone held upright fits the month to the screen height (31 equal rows)',
   assert.ok(months(view).classList.contains('fit'));
   const row = parseFloat(months(view).style.getPropertyValue('--fit-row'));
   assert.ok(Math.abs(row - window.innerHeight / 31) < 0.01, `${row}px rows`); // jsdom has no layout: all of the screen
+  // Nothing to scroll, so the page is held still (else Safari's bounce shortens the screen and the rows shrink).
+  const page = document.documentElement.style;
+  assert.equal(page.touchAction, 'pinch-zoom');
+  view.setAttribute('months', '2');           // taller than the screen: must scroll
+  assert.equal(page.touchAction, '');
+  view.setAttribute('months', '1');
+  assert.equal(page.touchAction, 'pinch-zoom');
   view.remove();
+  assert.equal(page.touchAction, '');
 
   phone = false;                              // not on a computer
   const desktop = await mount({ datetime: '2027-12' });
@@ -97,6 +107,14 @@ test('on a phone, swiping down opens the menu (with "I dag"), swiping up closes 
   swipe(view, [200, 100], [210, 300]);   // down
   assert.equal(panel(view).hidden, false);
   swipe(view, [200, 300], [190, 100]);   // up
+  assert.equal(panel(view).hidden, true);
+
+  // A menu taller than the screen: swiping up in it scrolls it; outside it, closes it.
+  swipe(view, [200, 100], [210, 300]);
+  Object.defineProperty(panel(view), 'scrollHeight', { value: 500, configurable: true });
+  swipe(view, [200, 300], [190, 100], panel(view));
+  assert.equal(panel(view).hidden, false);
+  swipe(view, [200, 300], [190, 100]);
   assert.equal(panel(view).hidden, true);
 
   swipe(view, [200, 100], [210, 300]);
