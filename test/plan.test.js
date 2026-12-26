@@ -21,8 +21,8 @@ const bars = (view, date) => [...row(view, date).querySelectorAll('.bar')].map((
 }));
 const nameOf = (view, date) => row(view, date).querySelector('.name').textContent;
 
-test('planItems: ranges are activities, single all-day dates milestones; timed and categorised events are not plan items', () => {
-  const { parseCalendar, planItems } = window.Maywater;
+test('fillWallCalendar: ranges are activities, single all-day dates milestones; timed and categorised events are not plan items', () => {
+  const { parseCalendar, fillWallCalendar } = window.Maywater;
   const calendar = parseCalendar(ics(
     ['DTSTART;VALUE=DATE:20280103', 'DTEND;VALUE=DATE:20280108', 'SUMMARY:Analyse'],
     ['DTSTART;VALUE=DATE:20280110', 'DTEND;VALUE=DATE:20280111', 'SUMMARY:Go/no-go'],   // DTEND exclusive: one date
@@ -31,17 +31,16 @@ test('planItems: ranges are activities, single all-day dates milestones; timed a
     ['DTSTART:20280114T090000', 'DTEND:20280116T170000', 'SUMMARY:Seminar'],            // timed, several days
     ['DTSTART;VALUE=DATE:20280101', 'SUMMARY:Nytårsdag', 'CATEGORIES:NON-WORKING'],
   ));
-  const { activities, milestones } = planItems([calendar]);
+  const { activities, milestones } = fillWallCalendar(calendar);
   assert.deepEqual(names(activities), ['Analyse']);
   assert.equal(activities[0].end.getDate(), 7);
   assert.deepEqual(names(milestones), ['Go/no-go', 'Review']);
-  assert.equal(milestones[0].calendar, 'Plan');
 });
 
-test('assignLanes puts overlapping activities in separate lanes and reuses free ones', () => {
-  const { assignLanes } = window.Maywater;
+test('sortLanes puts overlapping activities in separate lanes and reuses free ones', () => {
+  const { sortLanes } = window.Maywater;
   const d = (day) => new window.Date(2028, 0, day);
-  const { lanes, activities } = assignLanes([
+  const { lanes, activities } = sortLanes([
     { name: 'C', start: d(10), end: d(20) },
     { name: 'A', start: d(1), end: d(9) },
     { name: 'B', start: d(5), end: d(12) },
@@ -90,7 +89,7 @@ test('lanes are shared across the months shown, and bars continue between months
 
 test('an activity that began before the months shown has a bar but no name', async () => {
   const view = await mount({ datetime: '2028-02' }, { calendars: [PLAN] });
-  assert.deepEqual(bars(view, '2028-02-01'), [{ lane: 0, first: false, last: false }]);
+  assert.deepEqual(bars(view, '2028-02-01'), [{ lane: 1, first: false, last: false }]);
   assert.equal(nameOf(view, '2028-02-01'), '');
   assert.match(row(view, '2028-02-01').querySelector('.bar').title, /^Udvikling · /);
   view.remove();
@@ -133,6 +132,26 @@ test('up to three projects, each in its own colour and block of lanes', async ()
   assert.ok(row(view, '2028-01-10').querySelector('.plan-name.milestone:not(.p2):not(.p3)')); // ▶ A-mål, project 1
   assert.ok(row(view, '2028-01-11').querySelector('.plan-name.milestone.p3'));                 // ▶ C-mål, project 3
   assert.match(row(view, '2028-01-04').querySelector('.bar.p2').title, /\(B\)$/);   // the project is named, not just coloured
+  view.remove();
+});
+
+test('a bar stays in its lane when you change month', async () => {
+  const view = await mount({ datetime: '2027-11' }, { calendars: [PLAN, projectB()] });
+  const months = view.shadowRoot.querySelector('.months');
+  const lanes = new Map(); // bar title → every lane it was drawn in
+  assert.equal(months.style.getPropertyValue('--plan-lanes'), '0', 'no bars, no room taken');
+  for (let month = 0; month < 12; month++) {
+    let outermost = -1;
+    for (const bar of view.shadowRoot.querySelectorAll('.bar')) {
+      const lane = Number(bar.style.getPropertyValue('--lane'));
+      lanes.set(bar.title, (lanes.get(bar.title) ?? new Set()).add(lane));
+      outermost = Math.max(outermost, lane);
+    }
+    assert.equal(months.style.getPropertyValue('--plan-lanes'), String(outermost + 1));
+    view.shift(1);
+  }
+  assert.ok(lanes.size >= 3);
+  for (const [title, used] of lanes) assert.equal(used.size, 1, title);
   view.remove();
 });
 

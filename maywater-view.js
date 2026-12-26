@@ -105,7 +105,7 @@
   //   END:VEVENT
   //
   // Without one of these categories an event has no kind: all-day events then form
-  // the project plan (see planItems), and timed events are not drawn.
+  // the project plan (see fillWallCalendar), and timed events are not drawn.
 
   // The order matters: the first one wins. `style` is the CSS class of the day's row.
   const STYLED_CATEGORIES = {
@@ -117,7 +117,7 @@
   /**
    * What used to be preprinted on a wall calendar from the shop: days off, holidays
    * and other special days, here taken from calendars ({ name, events }) instead.
-   * Your own plans are what you would write on it afterwards; see planItems.
+   * Your own plans are what you would write on it afterwards; see fillWallCalendar.
    *
    * Returns a Map of YYYY-MM-DD → { kind, items } with only the special days in it.
    * `kind` is the strictest kind any calendar gives the day; `items` lists the events
@@ -339,41 +339,46 @@
   // --- Project plan ----------------------------------------------------------
 
   /**
-   * The project plan in calendars ({ name, events }): every all-day event without
-   * a category. Two or more dates → activity; one date → milestone.
+   * What you would write on the wall calendar yourself: the plans in one calendar.
+   * These are its all-day events without a kind; the others are preprinted (see
+   * createWallCalendar) or meetings, which are not drawn.
+   *
+   * Returns { activities, milestones }, two lists of events: those that span two or
+   * more dates, drawn as bars, and those on a single date.
    */
-  function planItems(calendars) {
-    const items = calendars.flatMap((calendar) => calendar.events
-      .filter((event) => event.allDay && !event.kind)
-      .map(({ start, end, name }) => ({ start, end, name, calendar: calendar.name || '' })));
+  function fillWallCalendar(calendar) {
+    const plans = calendar.events.filter((event) => event.allDay && !event.kind);
     return {
-      activities: items.filter(({ start, end }) => end > start),
-      milestones: items.filter(({ start, end }) => end <= start),
+      activities: plans.filter(({ start, end }) => end > start),
+      milestones: plans.filter(({ start, end }) => end <= start),
     };
   }
 
   /**
-   * Give each activity the lowest lane that is free on all its days, so that
-   * activities running at the same time are drawn side by side.
-   * Returns { lanes, activities: [{ …, lane }] }.
+   * Sort activities into lanes, so that those running at the same time are drawn side
+   * by side. Lane 0 is at the right edge, lane 1 next to it, and so on.
+   * Returns { lanes, activities: [{ …, lane }] }: the number of lanes, and the
+   * activities by start date.
    */
-  function assignLanes(activities) {
-    const sorted = activities
-      .map((activity) => ({ ...activity }))
-      .sort((a, b) => a.start - b.start || b.end - a.end);
+  function sortLanes(activities) {
+    // By start date; of those starting together, the longest gets the lane nearest the edge.
+    const sorted = [...activities].sort((a, b) => a.start - b.start || b.end - a.end);
+
+    // Give each one the first lane that is free again, or open a new lane.
     const laneEnds = []; // per lane, the last day it is taken
-    for (const activity of sorted) {
-      let lane = laneEnds.findIndex((end) => end < activity.start);
-      if (lane < 0) lane = laneEnds.length;
+    const placed = sorted.map((activity) => {
+      const free = laneEnds.findIndex((end) => end < activity.start);
+      const lane = free < 0 ? laneEnds.length : free;
       laneEnds[lane] = activity.end;
-      activity.lane = lane;
-    }
-    return { lanes: laneEnds.length, activities: sorted };
+      return { ...activity, lane };
+    });
+
+    return { lanes: laneEnds.length, activities: placed };
   }
 
   globalThis.Maywater = {
     STYLED_CATEGORIES, toKey, fromKey, parseMonth, addDays, isoWeek, parseCalendar, createWallCalendar,
-    parseDays, isWorkingDay, workingDays, workingDaysBetween, planItems, assignLanes,
+    parseDays, isWorkingDay, workingDays, workingDaysBetween, fillWallCalendar, sortLanes,
   };
 
   if (typeof customElements === 'undefined') return; // e.g. Node: data functions only
@@ -1131,7 +1136,7 @@
     #records = [];
     #days = new Map();
     // Projects: visible calendars with plan items, in menu order, at most MAX_PROJECTS.
-    // [{ id, name, activities, milestones }]; #extraProjects: ids of the ones left out.
+    // [{ id, name, milestones, activities, lanes }]; #extraProjects: ids of the ones left out.
     #projects = [];
     #extraProjects = new Set();
     #message = '';
@@ -1430,7 +1435,10 @@
       this.#days = createWallCalendar(shown);
 
       const projects = shown
-        .map((calendar) => ({ id: calendar.id, name: calendar.name, ...planItems([calendar]) }))
+        .map((calendar) => {
+          const { activities, milestones } = fillWallCalendar(calendar);
+          return { id: calendar.id, name: calendar.name, milestones, ...sortLanes(activities) };
+        })
         .filter(({ activities, milestones }) => activities.length || milestones.length);
       this.#projects = projects.slice(0, MAX_PROJECTS);
       this.#extraProjects = new Set(projects.slice(MAX_PROJECTS).map(({ id }) => id));
@@ -1557,9 +1565,10 @@
     }
 
     /**
-     * The plan items in the months shown, by day. Each project gets its own block
-     * of lanes (project 1 at the right edge, then 2, then 3), assigned over the
-     * whole range shown so an activity keeps its lane from one month to the next.
+     * The plan items in the months shown, by day. Each project has its own block of
+     * lanes (project 1 at the right edge, then 2, then 3). Lanes are sorted for the
+     * whole project, not just the months shown, so a bar never moves sideways when
+     * you change month. `lanes` is how many the bars shown need room for.
      */
     #visiblePlan(start, monthCount) {
       const first = start;
@@ -1569,10 +1578,12 @@
       const names = new Map(); // YYYY-MM-DD → [{ symbol, text, milestone, project }]
       const add = (map, key, value) => map.set(key, [...(map.get(key) || []), value]);
       let lanes = 0;
+      let projectLane = 0; // the first lane of the project's block
       this.#projects.forEach((project, index) => {
         const shown = project.activities.filter(({ start, end }) => end >= first && start <= last);
-        const assigned = assignLanes(shown);
-        for (const activity of assigned.activities) {
+        for (const activity of shown) {
+          const lane = projectLane + activity.lane;
+          lanes = Math.max(lanes, lane + 1);
           const dates = `${FORMAT.date.format(activity.start)} – ${FORMAT.date.format(activity.end)}`;
           // Hover text on the bar and the ▼ name: work days in the whole activity, both ends included.
           const workdays = workdaysText(workingDaysBetween(activity.start, activity.end, this.#days));
@@ -1581,7 +1592,7 @@
           const to = activity.end > last ? last : activity.end;
           for (let date = from; date <= to; date = addDays(date, 1)) {
             add(bars, toKey(date), {
-              lane: lanes + activity.lane,
+              lane,
               first: date.getTime() === activity.start.getTime(),
               last: date.getTime() === activity.end.getTime(),
               title,
@@ -1592,7 +1603,7 @@
             add(names, toKey(activity.start), { symbol: '▼', text: activity.name, project: index, title });
           }
         }
-        lanes += assigned.lanes;
+        projectLane += project.lanes;
         for (const milestone of project.milestones) {
           if (milestone.start < first || milestone.start > last) continue;
           add(names, toKey(milestone.start), { symbol: '▶', text: milestone.name, milestone: true, project: index });
