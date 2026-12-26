@@ -492,477 +492,6 @@
     document.documentElement.style.touchAction = hold ? 'pinch-zoom' : '';
   }
 
-  const style = `
-    :host {
-      /* Tufte-style: warm greys for structure, one accent hue for what you track. */
-      --maywater-text: #111;
-      --maywater-muted: #555;
-      --maywater-bg: #fffff8;
-      --maywater-line: #e2e2dc;
-      --maywater-faint: #6a6a6a; /* ≥ 4.5:1, also on the grey of days off */
-      --maywater-shade: #eeeee8;
-      --maywater-accent: #9e1b1b;
-      --maywater-range: rgb(158 27 27 / 0.08);
-      --maywater-week: rgb(0 0 0 / 0.045);
-      /* Up to three projects, from the Okabe-Ito palette (distinct with colour
-         blindness): vermillion, blue, bluish green. Bars ≥ 3:1, names ≥ 4.5:1. */
-      --maywater-plan: #a33f00;
-      --maywater-plan-bar: #d55e00;
-      --maywater-plan-2: #005a8c;
-      --maywater-plan-bar-2: #0072b2;
-      --maywater-plan-3: #00704f;
-      --maywater-plan-bar-3: #009e73;
-      display: block;
-      font-family: Verdana, Geneva, sans-serif;
-      color: var(--maywater-text);
-    }
-    @media (prefers-color-scheme: dark) {
-      :host {
-        --maywater-text: #ddd;
-        --maywater-muted: #aaa;
-        --maywater-bg: #161616;
-        --maywater-line: #2e2e2e;
-        --maywater-faint: #8b8b8b;
-        --maywater-shade: #232323;
-        --maywater-accent: #d46a6a;
-        --maywater-range: rgb(212 106 106 / 0.15);
-        --maywater-week: rgb(255 255 255 / 0.045);
-        --maywater-plan: #f09a5e;
-        --maywater-plan-bar: #e8803a;
-        --maywater-plan-2: #6bbcec;
-        --maywater-plan-bar-2: #4aa3df;
-        --maywater-plan-3: #4cc79f;
-        --maywater-plan-bar-3: #2fb88c;
-      }
-    }
-    :host([hidden]) { display: none; }
-
-    button {
-      font: inherit;
-      font-size: 0.85em;
-      color: inherit;
-      background: var(--maywater-bg);
-      border: 1px solid var(--maywater-line);
-      border-radius: 4px;
-      padding: 0.25em 0.75em;
-      cursor: pointer;
-    }
-    button:hover { background: var(--maywater-shade); }
-    :focus-visible { outline: 2px solid var(--maywater-accent); outline-offset: 1px; }
-
-    /* Navigation and calendar menu */
-    nav {
-      position: relative;
-      display: flex;
-      gap: 0.25em;
-      margin-bottom: 0.75em;
-    }
-    .burger {
-      position: relative;
-      display: grid;
-      place-items: center;
-      padding: 0.25em 0.5em;
-      margin-left: auto;
-    }
-    .burger svg { width: 1em; height: 1em; display: block; }
-    .burger.attention::after {
-      content: '';
-      position: absolute;
-      top: -0.2em;
-      right: -0.2em;
-      width: 0.5em;
-      height: 0.5em;
-      border-radius: 50%;
-      background: var(--maywater-accent);
-    }
-    .panel {
-      position: absolute;
-      top: calc(100% + 0.25em);
-      right: 0;
-      z-index: 3;
-      box-sizing: border-box;
-      width: min(22em, 100%);
-      padding: 0.75em;
-      font-size: 0.85em;
-      background: var(--maywater-bg);
-      border: 1px solid var(--maywater-line);
-      border-radius: 6px;
-      box-shadow: 0 4px 16px rgb(0 0 0 / 0.2);
-    }
-    .panel[hidden], .panel [hidden] { display: none; }
-    .panel .phone-only { display: none; } /* the nav buttons, which phones don't show */
-    .panel h3 { margin: 0 0 0.5em; font-size: 1em; }
-    .cals { list-style: none; margin: 0 0 0.75em; padding: 0; }
-    .cals li { display: flex; align-items: center; gap: 0.25em; padding: 0.15em 0; }
-    .cals label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.4em; cursor: pointer; }
-    .cals .cal-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    /* Legend: a small square next to each calendar's name, in its project's colour or grey. */
-    .cals .swatch { flex: none; width: 0.6em; height: 1em; fill: var(--bar); }
-    .cals .swatch.other { fill: var(--maywater-faint); } /* calendars that are not a drawn project: grey */
-    .cals .status { flex: none; font-size: 0.85em; color: var(--maywater-muted); }
-    .cals .status:empty { display: none; }
-    .cals .status.problem { color: var(--maywater-accent); }
-    .cals .remove { border: 0; padding: 0.1em 0.4em; color: var(--maywater-muted); }
-    .panel .actions { display: flex; flex-wrap: wrap; gap: 0.4em; }
-    .panel .actions button { font-size: 1em; }
-    .panel p { margin: 0 0 0.75em; color: var(--maywater-muted); }
-    .panel p:empty { display: none; }
-    .panel .message { color: var(--maywater-accent); }
-    .panel .hint { margin: 0.75em 0 0; font-size: 0.9em; }
-
-    /* Months */
-    .months {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(min(100%, ${MIN_MONTH_WIDTH_EM}em), 1fr));
-      gap: 1.5em 1em;
-      align-items: start;
-      --row: 1.6em; /* one day's height */
-    }
-    h2 {
-      margin: 0 0 0.25em;
-      font-size: 1em;
-      font-weight: bold;
-      text-align: center;
-    }
-    ol {
-      list-style: none;
-      margin: 0;
-      padding: 0;
-      background: var(--maywater-bg);
-    }
-    /* Little ink: no box, no column divider and no lines between days; weeks
-       are marked by the faint week numbers. All rows are the same height, so
-       they line up across months. */
-    ol > li {
-      position: relative;
-      display: flex;
-      align-items: stretch;
-      min-height: var(--row);
-      line-height: var(--row);
-      /* Keep text clear of the plan lanes along the right edge. */
-      padding-right: calc(var(--plan-lanes, 0) * 0.5em);
-    }
-    /* Week numbers: one large, very faint number per week, centred over that
-       week's rows and across the column, under the rows (so hidden on grey days
-       off); it never takes the pointer. A week split with another month keeps its
-       full-week size and is clipped at the month's edge. */
-    /* Months shorter than 31 days leave the missing rows empty, so the work-day totals
-       line up. (A border: outside the week numbers' box, and it can't collapse like a margin.) */
-    .days { position: relative; border-bottom: calc(var(--missing, 0) * var(--row)) solid transparent; }
-    /* Under the rows: the grey of days off covers them, so they show on workdays only. */
-    .weeks { position: absolute; inset: 0; pointer-events: none; z-index: 0; overflow: hidden; } /* clips split weeks */
-    .days > ol { position: relative; z-index: 1; background: transparent; }
-    .week-mark {
-      position: absolute;
-      left: 2.7em; /* clear of the date column (.label: 2.1em + padding) */
-      right: 0;
-      top: calc(var(--from) / var(--rows) * 100%);
-      height: calc(var(--count) / var(--rows) * 100%);
-      container-type: size;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      overflow: hidden;
-    }
-    /* The number is an SVG stretched to its box: nearly the week's full height,
-       at most 0.6 × that height per digit wide, and 1em clear of each side. */
-    .week-mark svg {
-      height: 88cqh;
-      width: min(calc(100cqw - 2em), calc(var(--digits) * 0.6 * 88cqh));
-      fill: var(--maywater-week);
-      overflow: visible;
-    }
-    .label {
-      display: flex;
-      flex: none;
-      width: 2.1em; /* weekday letter and day number, close together */
-      padding: 0 0.3em;
-    }
-    .wd { flex: 1; text-decoration: none; }
-    .wd, .num { font-size: 0.85em; }
-    .num { text-align: right; }
-    .note {
-      flex: 1;
-      min-width: 0;
-      padding: 0 0.3em;
-      font-size: 0.75em;
-      line-height: 2.13em;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    .note ::slotted(*) { color: var(--maywater-muted); margin-left: 0.4em; }
-    .wd, .num, .name { color: var(--maywater-faint); }
-
-    /* PARTIAL-NON-WORKING: only the day label is shaded. */
-    .partial .label { background: var(--maywater-shade); }
-    /* NON-WORKING: the whole row is shaded. */
-    .off { background: var(--maywater-shade); }
-    /* Close the hairline seam a PDF viewer may draw between two grey rows. */
-    .off:has(+ .off) { box-shadow: 0 1px 0 var(--maywater-shade); }
-    /* Today: the whole row inverted (black with white text; the reverse in dark mode).
-       Symbols and bars keep their project colour. Not printed. */
-    @media screen {
-      li.today { background: var(--maywater-text); }
-      li.today.in-range { background-color: var(--maywater-muted); }
-      li.today .label { background: none; }
-      li.today :is(.wd, .num, .note, .name, .plan-name), li.today .note ::slotted(*) { color: var(--maywater-bg); }
-    }
-
-    /* Source tooltip on shaded dates */
-    .label[tabindex] { cursor: help; }
-    .label:focus-visible { outline-offset: -2px; }
-    .tip {
-      display: none;
-      position: absolute;
-      left: 0;
-      top: 100%;
-      z-index: 3; /* above the plan bars */
-      width: max-content;
-      max-width: 20em;
-      padding: 0.4em 0.6em;
-      font-size: 0.75em;
-      line-height: 1.4;
-      font-weight: normal;
-      white-space: normal;
-      color: var(--maywater-text);
-      background: var(--maywater-bg);
-      border: 1px solid var(--maywater-line);
-      border-radius: 4px;
-      box-shadow: 0 2px 8px rgb(0 0 0 / 0.2);
-    }
-    .label:hover .tip, .label:focus .tip { display: block; }
-    .tip strong { display: block; margin-bottom: 0.2em; }
-    .tip ul { margin: 0; padding: 0 0 0 1em; }
-    .tip .src { color: var(--maywater-muted); }
-
-    /* Project plan: one lane per overlapping activity, from the right edge of the
-       column leftwards. A bar runs down an activity's days with rounded ends. */
-    .plan {
-      position: absolute;
-      top: 0;
-      bottom: 0;
-      right: 0.1em;
-      width: 0;
-    }
-    .bar {
-      position: absolute;
-      top: 0;
-      bottom: 0;
-      right: calc(var(--lane) * 0.5em);
-      width: 0.5em;
-      z-index: 2; /* the top layer, above the rows */
-    }
-    .bar::before {
-      content: '';
-      position: absolute;
-      top: 0;
-      bottom: 0;
-      left: 0.125em;
-      width: 0.25em;
-      background: var(--bar);
-    }
-    .bar.first::before { top: 0.3em; border-top-left-radius: 0.125em; border-top-right-radius: 0.125em; }
-    .bar.last::before { bottom: 0.3em; border-bottom-left-radius: 0.125em; border-bottom-right-radius: 0.125em; }
-    /* Project colours: --name for activity and milestone names, --bar for bars and the ▼ / ▶ symbols. */
-    .bar, .plan-name, .swatch { --name: var(--maywater-plan); --bar: var(--maywater-plan-bar); }
-    .p2 { --name: var(--maywater-plan-2); --bar: var(--maywater-plan-bar-2); }
-    .p3 { --name: var(--maywater-plan-3); --bar: var(--maywater-plan-bar-3); }
-    .plan-name { color: var(--name); }
-    /* ▼ before an activity's name, ▶ (the same triangle turned) before a milestone's:
-       inline SVG on the same 6×10 box (see planSymbol), centred on the capitals'
-       midline. The character itself is kept for copying and screen readers but not shown. */
-    .plan-name .symbol { color: var(--bar); }
-    .plan-name .symbol svg {
-      /* 1.75 × a capital letter's height, 6:10 like one, centred on the
-         capitals' midline. */
-      height: 1.28em; /* 1.75 × Verdana's cap height, for browsers without the cap unit */
-      height: 1.75cap;
-      aspect-ratio: 6 / 10;
-      width: auto;
-      margin-right: 0.1em;
-      vertical-align: -0.375cap;
-      fill: currentColor;
-    }
-    /* Lift the ▼ (it fills the lower half of the box) so its centre is on the midline too. */
-    .plan-name:not(.milestone) .symbol svg { vertical-align: 0.0625cap; }
-    .plan-name .symbol .sr {
-      position: absolute;
-      width: 1px;
-      height: 1px;
-      overflow: hidden;
-      clip-path: inset(50%);
-      white-space: nowrap;
-    }
-    /* Activity and milestone names share the darker name colour (readable text,
-       ≥ 4.5:1); the ▼ and ▶ share the bar colour. Dates never change colour. */
-
-    /* Drag from one date box (weekday letter and number) to another: the range is tinted (not grey, which
-       means a day off) and a tooltip at the cursor counts its work days. */
-    .label { cursor: crosshair; user-select: none; -webkit-user-select: none; touch-action: none; }
-    .selecting { cursor: crosshair; user-select: none; -webkit-user-select: none; }
-    .selecting .tip { display: none !important; }
-    li.in-range { background-image: linear-gradient(var(--maywater-range), var(--maywater-range)); }
-    li.in-range.partial .label { background-image: linear-gradient(var(--maywater-range), var(--maywater-range)); }
-    .range-tip {
-      position: fixed;
-      z-index: 4;
-      pointer-events: none;
-      padding: 0.4em 0.6em;
-      font-size: 0.75em;
-      line-height: 1.4;
-      white-space: nowrap;
-      color: var(--maywater-text);
-      background: var(--maywater-bg);
-      border: 1px solid var(--maywater-line);
-      border-radius: 4px;
-      box-shadow: 0 2px 8px rgb(0 0 0 / 0.2);
-    }
-    .range-tip[hidden] { display: none; }
-    .range-tip strong { display: block; }
-    .range-tip .src { color: var(--maywater-muted); }
-
-    .summary {
-      margin: 0.3em 0 0;
-      font-size: 0.8em;
-      text-align: center;
-      color: var(--maywater-muted);
-    }
-
-    /* --- Phones ---
-       Swipe left/right for months, swipe down for the menu, which then also
-       offers ‹ I dag › for those who can't swipe. */
-
-    .full-screen { display: none; }
-
-    @media ${PHONE} {
-      /* Out of sight, but still there for VoiceOver, which can't swipe the page. */
-      nav { margin-bottom: 0; }
-      nav > button, nav > .burger {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        padding: 0;
-        border: 0;
-        overflow: hidden;
-        clip-path: inset(50%);
-      }
-
-      /* The top right corner, beside the month heading: go full screen or, when that
-         isn't on offer, ☰ — so everything can be reached by tapping. */
-      .full-screen:not([hidden]), nav.full > .burger {
-        display: flex;
-        justify-content: flex-end;
-        position: fixed;
-        top: 0;
-        right: 0;
-        z-index: 2;
-        width: 44px;
-        height: 44px;
-        padding: 6px 8px;
-        color: var(--maywater-muted);
-        background: none;
-        border: 0;
-        overflow: visible;
-        clip-path: none;
-      }
-      .full-screen svg { width: 14px; height: 14px; }
-
-      /* The page is held still, so a menu taller than the screen scrolls by itself. */
-      .panel {
-        --touch: 44px; /* Apple's touch size */
-        position: fixed;
-        top: 0.5em;
-        left: 0.5em;
-        right: 0.5em;
-        width: auto;
-        max-height: calc(100dvh - 1em);
-        overflow-y: auto;
-        overscroll-behavior: contain;
-        touch-action: pan-y;
-      }
-      .panel .phone-only { display: inline-block; min-width: 44px; }
-      .cals li { padding: 0; }
-      .cals label, .panel .actions button { min-height: var(--touch); }
-      .cals input { width: 1.4em; height: 1.4em; }
-      .cals .remove { min-width: 44px; min-height: var(--touch); }
-    }
-
-    /* Sideways, height is scarce: smaller icons, and touch sizes nearer Apple's 28px minimum. */
-    @media ${PHONE_LANDSCAPE} {
-      .full-screen:not([hidden]), nav.full > .burger { padding: 4px 8px; }
-      .full-screen svg, nav.full > .burger svg { width: 10px; height: 10px; }
-      .panel { --touch: 32px; }
-    }
-
-    /* Sideways: six months across, text scaled so they fit the width. */
-    .months.phone-landscape {
-      grid-template-columns: repeat(${PHONE_LANDSCAPE_MONTHS}, minmax(0, 1fr));
-      font-size: min(1em, calc((100vw - 2.5rem) / ${PHONE_LANDSCAPE_MONTHS * MIN_MONTH_WIDTH_EM + PHONE_LANDSCAPE_MONTHS - 1}));
-    }
-
-    /* Rows sized so whole months fit the screen (--fit-row is set by #fitToViewport).
-       Screen only: printing keeps its own row heights. */
-    @media screen {
-      .months.fit { --row: var(--fit-row); }
-      .months.fit ol > li { height: var(--row); min-height: 0; line-height: var(--row); }
-      .months.fit .note { line-height: var(--row); }
-      .months.fit .symbol svg { margin-top: -0.5em; } /* taller than a tight row: don't let it push the name down */
-    }
-
-    /* Print: the months shown side by side, day rows filling the page height
-       and lining up across months. Page size is set by the component (@page). */
-    @media print {
-      nav, .full-screen, .tip, .range-tip { display: none !important; }
-      li.in-range, li.in-range.partial .label { background-image: none; }
-      :host {
-        --maywater-text: #000;
-        --maywater-muted: #444;
-        --maywater-bg: #fff;
-        --maywater-shade: #e4e4e4;
-        --maywater-line: #c4c4c4;
-        --maywater-faint: #6e6e6e;
-        --maywater-accent: #9e1b1b;
-        --maywater-week: rgb(0 0 0 / 0.03); /* paper shows it stronger than a screen */
-        print-color-adjust: exact;
-        -webkit-print-color-adjust: exact;
-      }
-      .months {
-        grid-template-columns: repeat(var(--print-columns, 1), minmax(0, 1fr));
-        gap: 0 4mm;
-        /* printable height (set from paper size) minus heading and footer, 31 rows */
-        --row: calc((var(--print-height, 277mm) - 14mm) / 31);
-      }
-      section {
-        container-type: inline-size;
-        break-inside: avoid;
-      }
-      h2 {
-        height: 7mm;
-        margin: 0;
-        font-size: clamp(9pt, 6cqi, 16pt);
-        line-height: 7mm;
-      }
-      ol > li {
-        box-sizing: border-box;
-        min-height: 0;
-        height: var(--row);
-        line-height: 1;
-        font-size: clamp(6pt, 5cqi, 12pt);
-      }
-      .label, .note { display: flex; align-items: center; }
-      .weeks { font-size: clamp(6pt, 5cqi, 12pt); } /* as the rows, so the week numbers clear the dates */
-      .note { line-height: 1; }
-      .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.3; }
-      .summary {
-        height: 5mm;
-        margin: 0;
-        font-size: clamp(6pt, 4cqi, 9pt);
-        line-height: 5mm;
-      }
-    }
-  `;
-
   /** A line drawing on a 16×16 grid, in the text colour. */
   const icon = (path) => `
     <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor"
@@ -970,7 +499,7 @@
 
   const shellTemplate = document.createElement('template');
   shellTemplate.innerHTML = `
-    <style>${style}</style>
+    <style>${stylesheet()}</style>
     <nav part="nav">
       <button type="button" data-action="previous"
         aria-label="${strings.previous}" title="${strings.previous}">‹</button>
@@ -1950,4 +1479,506 @@
   }
 
   customElements.define('maywater-view', MaywaterView);
+
+  // ---------------------------------------------------------------------------
+  // The stylesheet: colours, page and buttons, menu, months and days, week numbers,
+  // project bars, tooltips, counting work days, phones, print. Later parts override
+  // earlier ones, so phones and print come last.
+  // ---------------------------------------------------------------------------
+
+  function stylesheet() {
+    // Not to be seen, but still there for screen readers.
+    const OUT_OF_SIGHT = `
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      border: 0;
+      overflow: hidden;
+      clip-path: inset(50%);`;
+    const TOUCH_SIZE = '44px'; // Apple's recommended size for anything you tap
+    const SIX_MONTHS_EM = PHONE_LANDSCAPE_MONTHS * MIN_MONTH_WIDTH_EM + PHONE_LANDSCAPE_MONTHS - 1; // with 1em gaps
+
+    return `
+    /* --- Colours -------------------------------------------------------------
+       Warm greys for structure, one accent hue for what you track (after Tufte).
+       Pages can set these to change the look; see the README. */
+
+    :host {
+      --maywater-text: #111;
+      --maywater-muted: #555;
+      --maywater-bg: #fffff8;
+      --maywater-line: #e2e2dc;
+      --maywater-faint: #6a6a6a; /* ≥ 4.5:1, also on the grey of days off */
+      --maywater-shade: #eeeee8;
+      --maywater-accent: #9e1b1b;
+      --maywater-range: rgb(158 27 27 / 0.08);
+      --maywater-week: rgb(0 0 0 / 0.045);
+      /* Up to three projects, from the Okabe-Ito palette (distinct with colour
+         blindness): vermillion, blue, bluish green. Bars ≥ 3:1, names ≥ 4.5:1. */
+      --maywater-plan: #a33f00;
+      --maywater-plan-bar: #d55e00;
+      --maywater-plan-2: #005a8c;
+      --maywater-plan-bar-2: #0072b2;
+      --maywater-plan-3: #00704f;
+      --maywater-plan-bar-3: #009e73;
+    }
+    @media (prefers-color-scheme: dark) {
+      :host {
+        --maywater-text: #ddd;
+        --maywater-muted: #aaa;
+        --maywater-bg: #161616;
+        --maywater-line: #2e2e2e;
+        --maywater-faint: #8b8b8b;
+        --maywater-shade: #232323;
+        --maywater-accent: #d46a6a;
+        --maywater-range: rgb(212 106 106 / 0.15);
+        --maywater-week: rgb(255 255 255 / 0.045);
+        --maywater-plan: #f09a5e;
+        --maywater-plan-bar: #e8803a;
+        --maywater-plan-2: #6bbcec;
+        --maywater-plan-bar-2: #4aa3df;
+        --maywater-plan-3: #4cc79f;
+        --maywater-plan-bar-3: #2fb88c;
+      }
+    }
+
+    /* --- Page and buttons ---------------------------------------------------- */
+
+    :host {
+      display: block;
+      font-family: Verdana, Geneva, sans-serif;
+      color: var(--maywater-text);
+    }
+    :host([hidden]) { display: none; }
+
+    button {
+      font: inherit;
+      font-size: 0.85em;
+      color: inherit;
+      background: var(--maywater-bg);
+      border: 1px solid var(--maywater-line);
+      border-radius: 4px;
+      padding: 0.25em 0.75em;
+      cursor: pointer;
+    }
+    button:hover { background: var(--maywater-shade); }
+    :focus-visible { outline: 2px solid var(--maywater-accent); outline-offset: 1px; }
+
+    nav {
+      position: relative;
+      display: flex;
+      gap: 0.25em;
+      margin-bottom: 0.75em;
+    }
+    .burger {
+      position: relative;
+      display: grid;
+      place-items: center;
+      padding: 0.25em 0.5em;
+      margin-left: auto;
+    }
+    .burger svg { width: 1em; height: 1em; display: block; }
+    /* A dot in the corner: a calendar in the menu needs attention. */
+    .burger.attention::after {
+      content: '';
+      position: absolute;
+      top: -0.2em;
+      right: -0.2em;
+      width: 0.5em;
+      height: 0.5em;
+      border-radius: 50%;
+      background: var(--maywater-accent);
+    }
+    .full-screen { display: none; } /* phones only */
+
+    /* --- Menu ---------------------------------------------------------------- */
+
+    .panel {
+      position: absolute;
+      top: calc(100% + 0.25em);
+      right: 0;
+      z-index: 3;
+      box-sizing: border-box;
+      width: min(22em, 100%);
+      padding: 0.75em;
+      font-size: 0.85em;
+      background: var(--maywater-bg);
+      border: 1px solid var(--maywater-line);
+      border-radius: 6px;
+      box-shadow: 0 4px 16px rgb(0 0 0 / 0.2);
+    }
+    .panel[hidden], .panel [hidden] { display: none; }
+    .panel .phone-only { display: none; } /* the nav buttons, which phones don't show */
+    .panel h3 { margin: 0 0 0.5em; font-size: 1em; }
+    .panel p { margin: 0 0 0.75em; color: var(--maywater-muted); }
+    .panel p:empty { display: none; }
+    .panel .message { color: var(--maywater-accent); }
+    .panel .hint { margin: 0.75em 0 0; font-size: 0.9em; }
+    .panel .actions { display: flex; flex-wrap: wrap; gap: 0.4em; }
+    .panel .actions button { font-size: 1em; }
+
+    /* The calendars: tick box, colour, name, status and ✕. */
+    .cals { list-style: none; margin: 0 0 0.75em; padding: 0; }
+    .cals li { display: flex; align-items: center; gap: 0.25em; padding: 0.15em 0; }
+    .cals label { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.4em; cursor: pointer; }
+    .cals .swatch { flex: none; width: 0.6em; height: 1em; fill: var(--bar); }
+    .cals .swatch.other { fill: var(--maywater-faint); } /* not a drawn project */
+    .cals .cal-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .cals .status { flex: none; font-size: 0.85em; color: var(--maywater-muted); }
+    .cals .status:empty { display: none; }
+    .cals .status.problem { color: var(--maywater-accent); }
+    .cals .remove { border: 0; padding: 0.1em 0.4em; color: var(--maywater-muted); }
+
+    /* --- Months and days -----------------------------------------------------
+       Little ink: no box, no column divider and no lines between days. All rows
+       are the same height, so days line up across months. */
+
+    .months {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, ${MIN_MONTH_WIDTH_EM}em), 1fr));
+      gap: 1.5em 1em;
+      align-items: start;
+      --row: 1.6em; /* one day's height */
+    }
+    h2 {
+      margin: 0 0 0.25em;
+      font-size: 1em;
+      font-weight: bold;
+      text-align: center;
+    }
+    /* Months shorter than 31 days leave the missing rows empty, so the work-day totals
+       line up. (A border: outside the week numbers' box, and it can't collapse like a margin.) */
+    .days { position: relative; border-bottom: calc(var(--missing, 0) * var(--row)) solid transparent; }
+    ol {
+      position: relative;
+      z-index: 1; /* above the week numbers */
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+    ol > li {
+      position: relative;
+      display: flex;
+      align-items: stretch;
+      min-height: var(--row);
+      line-height: var(--row);
+      padding-right: calc(var(--plan-lanes, 0) * 0.5em); /* keeps names clear of the project bars */
+    }
+    .summary {
+      margin: 0.3em 0 0;
+      font-size: 0.8em;
+      text-align: center;
+      color: var(--maywater-muted);
+    }
+
+    /* The date box: weekday letter and day number, close together. Drag from it to
+       count work days, so it neither selects text nor scrolls the page. */
+    .label {
+      display: flex;
+      flex: none;
+      width: 2.1em;
+      padding: 0 0.3em;
+      cursor: crosshair;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+    .label[tabindex] { cursor: help; } /* has a tooltip */
+    .label:focus-visible { outline-offset: -2px; }
+    .wd { flex: 1; text-decoration: none; }
+    .num { text-align: right; }
+    .wd, .num { font-size: 0.85em; }
+    .wd, .num, .name { color: var(--maywater-faint); }
+
+    /* Names and notes, beside the date box. */
+    .note {
+      flex: 1;
+      min-width: 0;
+      padding: 0 0.3em;
+      font-size: 0.75em;
+      line-height: 2.13em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .note ::slotted(*) { color: var(--maywater-muted); margin-left: 0.4em; }
+
+    /* The styles of STYLED_CATEGORIES: fully shaded, and half shaded. */
+    .off { background: var(--maywater-shade); }
+    .off:has(+ .off) { box-shadow: 0 1px 0 var(--maywater-shade); } /* closes a hairline seam in PDFs */
+    .partial .label { background: var(--maywater-shade); }
+
+    /* Today: the whole row inverted (black with white text; the reverse in dark mode).
+       Symbols and bars keep their project colour. Not printed. */
+    @media screen {
+      li.today { background: var(--maywater-text); }
+      li.today.in-range { background-color: var(--maywater-muted); }
+      li.today .label { background: none; }
+      li.today :is(.wd, .num, .note, .name, .plan-name), li.today .note ::slotted(*) { color: var(--maywater-bg); }
+    }
+
+    /* --- Week numbers --------------------------------------------------------
+       One large, very faint number per week, centred over that week's rows. It lies
+       under the rows, so the grey of days off covers it, and never takes the pointer.
+       A week split with another month keeps its full size and is clipped at the edge. */
+
+    .weeks { position: absolute; inset: 0; pointer-events: none; z-index: 0; overflow: hidden; }
+    .week-mark {
+      position: absolute;
+      left: 2.7em; /* clear of the date box: 2.1em + padding */
+      right: 0;
+      top: calc(var(--from) / var(--rows) * 100%);
+      height: calc(var(--count) / var(--rows) * 100%);
+      container-type: size;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    /* The number is an SVG stretched to its box: nearly the week's full height,
+       at most 0.6 × that height per digit wide, and 1em clear of each side. */
+    .week-mark svg {
+      height: 88cqh;
+      width: min(calc(100cqw - 2em), calc(var(--digits) * 0.6 * 88cqh));
+      fill: var(--maywater-week);
+      overflow: visible;
+    }
+
+    /* --- Project bars and names ----------------------------------------------
+       --name colours the names (dark enough to read), --bar the bars and symbols.
+       Dates never change colour. */
+
+    .bar, .plan-name, .swatch { --name: var(--maywater-plan); --bar: var(--maywater-plan-bar); }
+    .p2 { --name: var(--maywater-plan-2); --bar: var(--maywater-plan-bar-2); }
+    .p3 { --name: var(--maywater-plan-3); --bar: var(--maywater-plan-bar-3); }
+
+    /* One lane per overlapping activity, from the right edge of the column leftwards
+       (see sortLanes). Each day draws its piece; the first and last have rounded ends. */
+    .plan {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      right: 0.1em;
+      width: 0;
+    }
+    .bar {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      right: calc(var(--lane) * 0.5em);
+      width: 0.5em;
+      z-index: 2; /* the top layer, above the rows */
+    }
+    .bar::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 0.125em;
+      width: 0.25em;
+      background: var(--bar);
+    }
+    .bar.first::before { top: 0.3em; border-top-left-radius: 0.125em; border-top-right-radius: 0.125em; }
+    .bar.last::before { bottom: 0.3em; border-bottom-left-radius: 0.125em; border-bottom-right-radius: 0.125em; }
+
+    /* ▼ before an activity's name, ▶ (the same triangle turned) before a milestone's:
+       SVG in a 6×10 box (see planSymbol), 1.75 × a capital letter's height and centred
+       on the capitals' midline. */
+    .plan-name { color: var(--name); }
+    .plan-name .symbol { color: var(--bar); }
+    .plan-name .symbol svg {
+      height: 1.28em; /* 1.75 × Verdana's cap height, for browsers without the cap unit */
+      height: 1.75cap;
+      aspect-ratio: 6 / 10;
+      width: auto;
+      margin-right: 0.1em;
+      vertical-align: -0.375cap;
+      fill: currentColor;
+    }
+    /* Lift the ▼ (it fills the lower half of the box) so its centre is on the midline too. */
+    .plan-name:not(.milestone) .symbol svg { vertical-align: 0.0625cap; }
+    /* The character itself, for copying and screen readers. */
+    .plan-name .symbol .sr { ${OUT_OF_SIGHT}
+      white-space: nowrap;
+    }
+
+    /* --- Tooltips ------------------------------------------------------------
+       .tip on a shaded date says which calendars shaded it; .range-tip follows the
+       pointer and counts work days. */
+
+    .tip, .range-tip {
+      padding: 0.4em 0.6em;
+      font-size: 0.75em;
+      line-height: 1.4;
+      color: var(--maywater-text);
+      background: var(--maywater-bg);
+      border: 1px solid var(--maywater-line);
+      border-radius: 4px;
+      box-shadow: 0 2px 8px rgb(0 0 0 / 0.2);
+    }
+    .tip strong, .range-tip strong { display: block; }
+    .tip .src, .range-tip .src { color: var(--maywater-muted); }
+
+    .tip {
+      display: none;
+      position: absolute;
+      left: 0;
+      top: 100%;
+      z-index: 3; /* above the project bars */
+      width: max-content;
+      max-width: 20em;
+      font-weight: normal;
+      white-space: normal;
+    }
+    .label:hover .tip, .label:focus .tip { display: block; }
+    .tip strong { margin-bottom: 0.2em; }
+    .tip ul { margin: 0; padding: 0 0 0 1em; }
+
+    .range-tip {
+      position: fixed;
+      z-index: 4;
+      pointer-events: none;
+      white-space: nowrap;
+    }
+    .range-tip[hidden] { display: none; }
+
+    /* --- Counting work days --------------------------------------------------
+       While dragging from one date box to another, the days between are tinted
+       (not grey, which means a day off). */
+
+    .selecting { cursor: crosshair; user-select: none; -webkit-user-select: none; }
+    .selecting .tip { display: none !important; }
+    li.in-range, li.in-range.partial .label {
+      background-image: linear-gradient(var(--maywater-range), var(--maywater-range));
+    }
+
+    /* --- Phones --------------------------------------------------------------
+       Swipe left/right for months, swipe down for the menu, which then also
+       offers ‹ I dag › for those who can't swipe. */
+
+    @media ${PHONE} {
+      nav { margin-bottom: 0; }
+      nav > button, nav > .burger { ${OUT_OF_SIGHT}
+      }
+
+      /* The top right corner, beside the month heading: go full screen or, when that
+         isn't on offer, ☰ — so everything can be reached by tapping. */
+      .full-screen:not([hidden]), nav.full > .burger {
+        display: flex;
+        justify-content: flex-end;
+        position: fixed;
+        top: 0;
+        right: 0;
+        z-index: 2;
+        width: ${TOUCH_SIZE};
+        height: ${TOUCH_SIZE};
+        padding: 6px 8px;
+        color: var(--maywater-muted);
+        background: none;
+        border: 0;
+        overflow: visible;
+        clip-path: none;
+      }
+      .full-screen svg { width: 14px; height: 14px; }
+
+      /* The page is held still, so a menu taller than the screen scrolls by itself. */
+      .panel {
+        --touch-height: ${TOUCH_SIZE};
+        position: fixed;
+        top: 0.5em;
+        left: 0.5em;
+        right: 0.5em;
+        width: auto;
+        max-height: calc(100dvh - 1em);
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        touch-action: pan-y;
+      }
+      .panel .phone-only { display: inline-block; min-width: ${TOUCH_SIZE}; }
+      .panel .actions button, .cals label { min-height: var(--touch-height); }
+      .cals li { padding: 0; }
+      .cals input { width: 1.4em; height: 1.4em; }
+      .cals .remove { min-width: ${TOUCH_SIZE}; min-height: var(--touch-height); }
+    }
+
+    /* Sideways, height is scarce: smaller icons, and touch heights nearer Apple's 28px minimum. */
+    @media ${PHONE_LANDSCAPE} {
+      .full-screen:not([hidden]), nav.full > .burger { padding: 4px 8px; }
+      .full-screen svg, nav.full > .burger svg { width: 10px; height: 10px; }
+      .panel { --touch-height: 32px; }
+    }
+
+    /* Sideways: six months across, text scaled so they fit the width. */
+    .months.phone-landscape {
+      grid-template-columns: repeat(${PHONE_LANDSCAPE_MONTHS}, minmax(0, 1fr));
+      font-size: min(1em, calc((100vw - 2.5rem) / ${SIX_MONTHS_EM}));
+    }
+
+    /* Rows sized so whole months fit the screen (--fit-row is set by #fitToViewport).
+       Screen only: printing keeps its own row heights. */
+    @media screen {
+      .months.fit { --row: var(--fit-row); }
+      .months.fit ol > li { height: var(--row); min-height: 0; line-height: var(--row); }
+      .months.fit .note { line-height: var(--row); }
+      .months.fit .symbol svg { margin-top: -0.5em; } /* taller than a tight row: don't let it push the name down */
+    }
+
+    /* --- Print ---------------------------------------------------------------
+       The months shown side by side, day rows filling the page height and lining up
+       across months. The page size is set by #updatePrintLayout. */
+
+    @media print {
+      nav, .full-screen, .tip, .range-tip { display: none !important; }
+      li.in-range, li.in-range.partial .label { background-image: none; }
+      :host {
+        --maywater-text: #000;
+        --maywater-muted: #444;
+        --maywater-bg: #fff;
+        --maywater-shade: #e4e4e4;
+        --maywater-line: #c4c4c4;
+        --maywater-faint: #6e6e6e;
+        --maywater-accent: #9e1b1b;
+        --maywater-week: rgb(0 0 0 / 0.03); /* paper shows it stronger than a screen */
+        print-color-adjust: exact;
+        -webkit-print-color-adjust: exact;
+      }
+      .months {
+        --heading: 7mm;
+        --total: 5mm;
+        --spare: 2mm; /* left free at the bottom of the page */
+        --row: calc((var(--print-height, 277mm) - var(--heading) - var(--total) - var(--spare)) / ${ROWS});
+        grid-template-columns: repeat(var(--print-columns, 1), minmax(0, 1fr));
+        gap: 0 4mm;
+      }
+      section {
+        container-type: inline-size;
+        break-inside: avoid;
+      }
+      h2 {
+        height: var(--heading);
+        margin: 0;
+        font-size: clamp(9pt, 6cqi, 16pt);
+        line-height: var(--heading);
+      }
+      ol > li {
+        box-sizing: border-box;
+        min-height: 0;
+        height: var(--row);
+        line-height: 1;
+        font-size: clamp(6pt, 5cqi, 12pt);
+      }
+      .weeks { font-size: clamp(6pt, 5cqi, 12pt); } /* as the rows, so the week numbers clear the dates */
+      .label, .note { display: flex; align-items: center; }
+      .note { line-height: 1; }
+      .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.3; }
+      .summary {
+        height: var(--total);
+        margin: 0;
+        font-size: clamp(6pt, 4cqi, 9pt);
+        line-height: var(--total);
+      }
+    }
+    `;
+  }
 })();
