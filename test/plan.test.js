@@ -66,6 +66,7 @@ test('activities are ▼ names and bars with rounded ends, milestones a ▶ with
   assert.equal(nameOf(view, '2027-12-02'), '');
   assert.equal(nameOf(view, '2027-12-21'), '▶ Beslutning');
   assert.ok(row(view, '2027-12-21').querySelector('.milestone'));
+  assert.equal(row(view, '2027-12-01').querySelector('.milestone'), null); // an activity is not one
   assert.match(row(view, '2027-12-05').querySelector('.bar').title, /^Forundersøgelse · 13 arbejdsdage · 1\. dec\. 2027 – 17\. dec\. 2027 \(Projekt Intranet\)$/);
   view.remove();
 });

@@ -497,8 +497,17 @@
     <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor"
       stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`;
 
-  const shellTemplate = document.createElement('template');
-  shellTemplate.innerHTML = `
+  // --- The HTML -------------------------------------------------------------
+  // The code further down copies these and fills in the text. Only the project bars
+  // are made there: each is a single empty element.
+
+  function htmlTemplate(html) {
+    const template = document.createElement('template');
+    template.innerHTML = html;
+    return template;
+  }
+
+  const shellTemplate = htmlTemplate(`
     <style>${stylesheet()}</style>
     <nav part="nav">
       <button type="button" data-action="previous"
@@ -533,10 +542,9 @@
       ${icon('M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4')}
     </button>
     <div class="range-tip" hidden><strong></strong><span class="src"></span></div>
-  `;
+  `);
 
-  const monthTemplate = document.createElement('template');
-  monthTemplate.innerHTML = `
+  const monthTemplate = htmlTemplate(`
     <section part="month">
       <h2></h2>
       <div class="days">
@@ -545,25 +553,49 @@
       </div>
       <p class="summary"></p>
     </section>
-  `;
+  `);
 
-  const dayTemplate = document.createElement('template');
-  dayTemplate.innerHTML = `
+  const dayTemplate = htmlTemplate(`
     <li part="day">
       <span class="label"><abbr class="wd"></abbr><time class="num"></time></span>
       <span class="note"><span class="name"></span><slot></slot></span>
       <span class="plan"></span>
     </li>
-  `;
+  `);
 
-  const calendarRowTemplate = document.createElement('template');
-  calendarRowTemplate.innerHTML = `
+  const calendarRowTemplate = htmlTemplate(`
     <li>
-      <label><input type="checkbox"><span class="cal-name"></span></label>
+      <label>
+        <input type="checkbox">
+        <svg class="swatch" viewBox="0 0 6 10" aria-hidden="true"><path d="M0 2H6V8H0Z"/></svg>
+        <span class="cal-name"></span>
+      </label>
       <span class="status"></span>
       <button type="button" class="remove" data-action="remove">✕</button>
     </li>
-  `;
+  `);
+
+  // An activity or milestone. The symbol is drawn as a shape (see SYMBOL_PATHS), but
+  // read aloud and copied as the character in .sr. On one line: spaces would show.
+  const planNameTemplate = htmlTemplate(`
+    <span class="plan-name"><span class="symbol"><svg viewBox="0 0 6 10" aria-hidden="true"><path/></svg><span
+      class="sr"></span></span></span>
+  `);
+
+  // What shaded a day, and one line for each reason.
+  const sourceTipTemplate = htmlTemplate(`
+    <span class="tip" role="tooltip"><strong></strong><ul></ul></span>
+  `);
+
+  const sourceTemplate = htmlTemplate(`
+    <li><span class="what"></span> <span class="src"></span></li>
+  `);
+
+  // A week number: text that stretches to fill its box (see #renderWeekNumbers).
+  const weekTemplate = htmlTemplate(`
+    <div class="week-mark"><svg preserveAspectRatio="none"><text x="0" y="0"
+      font-size="100" font-weight="bold" lengthAdjust="spacingAndGlyphs"></text></svg></div>
+  `);
 
   function newId() {
     return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
@@ -612,52 +644,10 @@
     return template.content.cloneNode(true).firstElementChild;
   }
 
-  // Plan symbols as inline SVG on the same 6×10 box (a capital letter's
-  // proportions): ▼ before an activity (6 wide, 5 tall), ▶ for a milestone — the
-  // same triangle turned a quarter turn, centred on the box — and ■ for the ☰ legend.
-  const SYMBOL_PATHS = { '▼': 'M0 5H6L3 10Z', '▶': 'M0.5 2 5.5 5 0.5 8Z', '■': 'M0 2H6V8H0Z' };
-  const SVG = 'http://www.w3.org/2000/svg';
-
-  /** The symbol drawn as a shape, but read aloud and copied as the character. */
-  function planSymbol(character) {
-    const mark = document.createElement('span');
-    mark.className = 'symbol';
-    const svg = document.createElementNS(SVG, 'svg');
-    svg.setAttribute('viewBox', '0 0 6 10');
-    svg.setAttribute('aria-hidden', 'true');
-    const path = document.createElementNS(SVG, 'path');
-    path.setAttribute('d', SYMBOL_PATHS[character]);
-    svg.append(path);
-    const text = document.createElement('span');
-    text.className = 'sr';
-    text.textContent = character;
-    mark.append(svg, text);
-    return mark;
-  }
-
-  /**
-   * A week number as SVG text that stretches to fill its box: the viewBox is the
-   * digits' own box (cap height × width), drawn with preserveAspectRatio="none".
-   */
-  function weekNumber(week) {
-    const digits = String(week);
-    const DIGIT = 70; // advance per digit, in a 100-unit font
-    const CAP = 73; // Verdana's cap height, in a 100-unit font
-    const svg = document.createElementNS(SVG, 'svg');
-    svg.setAttribute('viewBox', `0 -${CAP} ${digits.length * DIGIT} ${CAP}`);
-    svg.setAttribute('preserveAspectRatio', 'none');
-    svg.style.setProperty('--digits', digits.length);
-    const text = document.createElementNS(SVG, 'text');
-    text.setAttribute('x', '0');
-    text.setAttribute('y', '0');
-    text.setAttribute('font-size', '100');
-    text.setAttribute('font-weight', 'bold');
-    text.setAttribute('textLength', digits.length * DIGIT);
-    text.setAttribute('lengthAdjust', 'spacingAndGlyphs');
-    text.textContent = digits;
-    svg.append(text);
-    return svg;
-  }
+  // Drawn on the same 6×10 box (a capital letter's proportions): ▼ before an activity
+  // (6 wide, 5 tall), and ▶ before a milestone: the same triangle turned a quarter
+  // turn, centred on the box.
+  const SYMBOL_PATHS = { '▼': 'M0 5H6L3 10Z', '▶': 'M0.5 2 5.5 5 0.5 8Z' };
 
   /** "1 arbejdsdag", "2 arbejdsdage". */
   function workdaysText(count) {
@@ -1078,9 +1068,7 @@
         name.textContent = calendar.name;
         name.title = calendar.fileName;
         const project = this.#projects.findIndex(({ id }) => id === calendar.id);
-        const swatch = planSymbol('■').querySelector('svg');
-        swatch.classList.add('swatch', project >= 0 ? `p${project + 1}` : 'other');
-        name.before(swatch);
+        row.querySelector('.swatch').classList.add(project >= 0 ? `p${project + 1}` : 'other');
         const status = row.querySelector('.status');
         const tooMany = this.#extraProjects.has(calendar.id);
         status.textContent = tooMany ? strings.tooManyProjects : strings.status[calendar.status] || '';
@@ -1200,12 +1188,13 @@
       names.textContent = [...new Set(holidays)].join(' · ');
 
       for (const { symbol, text, milestone, project, title } of planNames) {
-        const name = document.createElement('span');
+        const name = fromTemplate(planNameTemplate);
         if (title) name.title = title;
-        name.className = milestone ? 'plan-name milestone' : 'plan-name';
+        name.classList.toggle('milestone', Boolean(milestone));
         if (project) name.classList.add(`p${project + 1}`);
-        if (names.textContent) name.append(' · ');
-        name.append(planSymbol(symbol));
+        name.querySelector('path').setAttribute('d', SYMBOL_PATHS[symbol]);
+        name.querySelector('.sr').textContent = symbol;
+        if (names.textContent) name.prepend(' · ');
         if (text) name.append(` ${text}`);
         names.append(name);
       }
@@ -1231,23 +1220,15 @@
       const shading = items.filter((item) => strings.kinds[item.kind]);
       if (!shading.length) return;
 
-      const tip = document.createElement('span');
-      tip.className = 'tip';
+      const tip = fromTemplate(sourceTipTemplate);
       tip.id = `tip-${toKey(date)}`;
-      tip.setAttribute('role', 'tooltip');
-
-      const title = document.createElement('strong');
-      title.textContent = capitalize(FORMAT.fullDate.format(date));
-      const list = document.createElement('ul');
-      for (const { kind, name, calendar } of shading) {
-        const entry = document.createElement('li');
-        const source = document.createElement('span');
-        source.className = 'src';
-        source.textContent = `(${calendar})`;
-        entry.append(name ? `${strings.kinds[kind]}: ${name} ` : `${strings.kinds[kind]} `, source);
-        list.append(entry);
-      }
-      tip.append(title, list);
+      tip.querySelector('strong').textContent = capitalize(FORMAT.fullDate.format(date));
+      tip.querySelector('ul').append(...shading.map(({ kind, name, calendar }) => {
+        const source = fromTemplate(sourceTemplate);
+        source.querySelector('.what').textContent = [strings.kinds[kind], name].filter(Boolean).join(': ');
+        source.querySelector('.src').textContent = `(${calendar})`;
+        return source;
+      }));
 
       const label = row.querySelector('.label');
       label.append(tip);
@@ -1269,13 +1250,26 @@
       for (let monday = firstMonday; monday <= lastDay; monday += 7) {
         const saturday = monday + 5;
         if (saturday < 1) continue; // only the Sunday is in this month: nothing to show
-        const mark = document.createElement('div');
-        mark.className = 'week-mark';
+        const mark = fromTemplate(weekTemplate);
         mark.style.setProperty('--from', monday - 1);
         mark.style.setProperty('--count', 6);
-        mark.append(weekNumber(isoWeek(addDays(first, monday - 1))));
+        this.#drawWeekNumber(mark, isoWeek(addDays(first, monday - 1)));
         weeks.append(mark);
       }
+    }
+
+    /** The drawing is exactly as large as the digits, so stretching it fills the box with them. */
+    #drawWeekNumber(mark, week) {
+      const DIGIT_WIDTH = 70; // in Verdana at font size 100
+      const DIGIT_HEIGHT = 73;
+      const digits = String(week);
+      const width = digits.length * DIGIT_WIDTH;
+      const svg = mark.querySelector('svg');
+      svg.setAttribute('viewBox', `0 -${DIGIT_HEIGHT} ${width} ${DIGIT_HEIGHT}`);
+      svg.style.setProperty('--digits', digits.length);
+      const text = svg.querySelector('text');
+      text.setAttribute('textLength', width);
+      text.textContent = digits;
     }
 
     /** Work days in the month and, in the current month, how many are left. */
@@ -1782,7 +1776,7 @@
     .bar.last::before { bottom: 0.3em; border-bottom-left-radius: 0.125em; border-bottom-right-radius: 0.125em; }
 
     /* ▼ before an activity's name, ▶ (the same triangle turned) before a milestone's:
-       SVG in a 6×10 box (see planSymbol), 1.75 × a capital letter's height and centred
+       SVG in a 6×10 box (see SYMBOL_PATHS), 1.75 × a capital letter's height and centred
        on the capitals' midline. */
     .plan-name { color: var(--name); }
     .plan-name .symbol { color: var(--bar); }
