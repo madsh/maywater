@@ -61,7 +61,6 @@
 //                                    status: loading | ok | empty | missing | permission
 //   shift(months), goToday()
 
-
 (() => {
   'use strict';
 
@@ -75,10 +74,9 @@
 
   /** Local-date key in the form YYYY-MM-DD. */
   function toKey(date) {
-    const y = date.getFullYear();
-    const m = String(date.getMonth() + 1).padStart(2, '0');
-    const d = String(date.getDate()).padStart(2, '0');
-    return `${y}-${m}-${d}`;
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${date.getFullYear()}-${month}-${day}`;
   }
 
   /** "YYYY-MM" or "YYYY-MM-DD" as a *local* date at the 1st (new Date("…") would be UTC). */
@@ -108,15 +106,18 @@
 
   /** DATE or DATE-TIME → { at, day, allDay }. "Z" is converted to local; floating/TZID taken as local. */
   function parseDateValue(value) {
-    const m = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z)?)?$/.exec((value || '').trim());
-    if (!m) return null;
-    const [, y, mo, d, h, mi, s, utc] = m;
-    if (h === undefined) {
-      const day = new Date(+y, +mo - 1, +d);
-      return { at: day, day, allDay: true };
+    const match = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z)?)?$/.exec((value || '').trim());
+    if (!match) return null;
+    const [year, month, date, hour, minute, second] = match.slice(1, 7).map(Number);
+    const allDay = match[4] === undefined;
+    if (allDay) {
+      const day = new Date(year, month - 1, date);
+      return { at: day, day, allDay };
     }
-    const at = utc ? new Date(Date.UTC(+y, +mo - 1, +d, +h, +mi, +s)) : new Date(+y, +mo - 1, +d, +h, +mi, +s);
-    return { at, day: new Date(at.getFullYear(), at.getMonth(), at.getDate()), allDay: false };
+    const isUtc = Boolean(match[7]);
+    const parts = [year, month - 1, date, hour, minute, second];
+    const at = isUtc ? new Date(Date.UTC(...parts)) : new Date(...parts);
+    return { at, day: new Date(at.getFullYear(), at.getMonth(), at.getDate()), allDay };
   }
 
   function toEvent(props) {
@@ -133,13 +134,14 @@
       if (last < start.day) last = start.day;
     }
 
-    const categories = (props.CATEGORIES || '').split(',').map((c) => c.trim().toUpperCase());
-    const kind = KINDS.find((k) => categories.includes(k)) || null;
+    const categories = (props.CATEGORIES || '').split(',').map((category) => category.trim().toUpperCase());
+    const kind = KINDS.find((candidate) => categories.includes(candidate)) || null;
     const time = start.allDay
       ? null
       : `${String(start.at.getHours()).padStart(2, '0')}:${String(start.at.getMinutes()).padStart(2, '0')}`;
 
-    return { start: start.day, end: last, time, allDay: start.allDay, kind, name: unescapeText(props.SUMMARY || '').trim() };
+    const name = unescapeText(props.SUMMARY || '').trim();
+    return { start: start.day, end: last, time, allDay: start.allDay, kind, name };
   }
 
   /** iCalendar text → { name, events: [{ start, end, time, kind, name }] }. */
@@ -272,7 +274,10 @@
     return { activities, milestones };
   }
 
-  /** Give each activity the lowest lane that is free on all its days. Returns { lanes, activities: [{ …, lane }] }. */
+  /**
+   * Give each activity the lowest lane that is free on all its days.
+   * Returns { lanes, activities: [{ …, lane }] }.
+   */
   function assignLanes(activities) {
     const sorted = activities
       .map((activity) => ({ ...activity }))
@@ -350,26 +355,40 @@
     kinds: { 'NON-WORKING': 'Fridag', 'PARTIAL-NON-WORKING': 'Delvis fridag' },
   };
 
+  const FORMAT = {
+    month: new Intl.DateTimeFormat(LANG, { month: 'long', year: 'numeric' }),
+    weekday: new Intl.DateTimeFormat(LANG, { weekday: 'narrow' }),
+    date: new Intl.DateTimeFormat(LANG, { day: 'numeric', month: 'short', year: 'numeric' }),
+    dateNoYear: new Intl.DateTimeFormat(LANG, { day: 'numeric', month: 'short' }),
+    fullDate: new Intl.DateTimeFormat(LANG, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }),
+  };
+
   const MAX_MONTHS = 12;
   const MAX_PROJECTS = 3;
-  // A phone turned sideways (touch screen, landscape, at most 500px tall) shows half a year.
-  const PHONE_LANDSCAPE = '(pointer: coarse) and (orientation: landscape) and (max-height: 500px)';
   const PHONE_LANDSCAPE_MONTHS = 6;
-  const isPhoneLandscape = () => Boolean(globalThis.matchMedia?.(PHONE_LANDSCAPE).matches);
-  // Any phone (touch screen, narrow either way): no buttons; swipe to navigate.
-  const PHONE = '(pointer: coarse) and (max-width: 500px), (pointer: coarse) and (max-height: 500px)';
-  const isPhone = () => Boolean(globalThis.matchMedia?.(PHONE).matches);
-  // A phone held upright: the month is fitted to the screen height, so it needs no scrolling.
-  const PHONE_PORTRAIT = '(pointer: coarse) and (orientation: portrait) and (max-width: 500px)';
-  const isPhonePortrait = () => Boolean(globalThis.matchMedia?.(PHONE_PORTRAIT).matches);
-  // Opened from the Home Screen: already without the browser's bars.
-  const isInstalled = () => Boolean(globalThis.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone);
-  const isZoomed = () => (window.visualViewport?.scale ?? 1) > 1.01; // pinched larger
   const ROWS = 31; // rows in the longest month; every month gets the same row height
   const SWIPE = 50; // px a finger must travel, mostly in one direction, to count as a swipe
   const A4 = ['210mm', '297mm']; // short and long side
   const PRINT_MARGIN = '10mm';
   const MIN_MONTH_WIDTH_EM = 13;
+
+  // Phones: a touch screen at most 500px wide (upright) or tall (sideways).
+  const PHONE = '(pointer: coarse) and (max-width: 500px), (pointer: coarse) and (max-height: 500px)';
+  const PHONE_PORTRAIT = '(pointer: coarse) and (orientation: portrait) and (max-width: 500px)';
+  const PHONE_LANDSCAPE = '(pointer: coarse) and (orientation: landscape) and (max-height: 500px)';
+  const INSTALLED = '(display-mode: standalone)'; // opened from the Home Screen, without the browser's bars
+
+  const matches = (query) => Boolean(globalThis.matchMedia?.(query).matches);
+  const isPhone = () => matches(PHONE);
+  const isPhonePortrait = () => matches(PHONE_PORTRAIT);
+  const isPhoneLandscape = () => matches(PHONE_LANDSCAPE);
+  const isInstalled = () => matches(INSTALLED) || Boolean(navigator.standalone);
+  const isZoomed = () => (window.visualViewport?.scale ?? 1) > 1.01; // pinched larger
+
+  /** Phones: stop a finger from scrolling the page. Pinching still zooms. */
+  function holdPageStill(hold) {
+    document.documentElement.style.touchAction = hold ? 'pinch-zoom' : '';
+  }
 
   const style = `
     :host {
@@ -489,73 +508,6 @@
     .panel .message { color: var(--maywater-accent); }
     .panel .hint { margin: 0.75em 0 0; font-size: 0.9em; }
 
-    /* Phones: swipe left/right for months, swipe down for the menu, which then
-       also offers ‹ I dag › for those who can't swipe. */
-    @media ${PHONE} {
-      /* Out of sight, but still there for VoiceOver, which can't swipe the page. */
-      nav > button, nav > .burger {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        padding: 0;
-        border: 0;
-        overflow: hidden;
-        clip-path: inset(50%);
-      }
-      nav { margin-bottom: 0; }
-      /* The page is held still, so a menu taller than the screen scrolls by itself. */
-      .panel { position: fixed; top: 0.5em; left: 0.5em; right: 0.5em; width: auto; max-height: calc(100dvh - 1em); overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; }
-      .panel .phone-only { display: inline-block; min-width: 44px; }
-      /* Apple's touch sizes: 44px, or the 28px minimum and a little more sideways, where height is scarce. */
-      .panel { --touch: 44px; }
-      .cals li { padding: 0; }
-      .cals label, .panel .actions button { min-height: var(--touch); }
-      .cals input { width: 1.4em; height: 1.4em; }
-      .cals .remove { min-width: 44px; min-height: var(--touch); }
-      /* ☰ in the corner whenever the full-screen icon isn't there, so everything can be
-         reached by tapping. In full screen a swipe down belongs to Safari: it leaves. */
-      nav.full > .burger {
-        display: flex;
-        justify-content: flex-end;
-        position: fixed;
-        top: 0;
-        right: 0;
-        z-index: 2;
-        width: 44px;
-        height: 44px;
-        padding: 6px 8px;
-        color: var(--maywater-muted);
-        background: none;
-        overflow: visible;
-        clip-path: none;
-      }
-    }
-
-    @media ${PHONE_LANDSCAPE} { .panel { --touch: 32px; } }
-
-    /* Phones in a browser tab: go full screen. A 44px target in the corner, with the
-       icon itself beside the month heading, clear of the days. */
-    .full-screen {
-      position: fixed;
-      top: 0;
-      right: 0;
-      z-index: 2;
-      width: 44px;
-      height: 44px;
-      padding: 6px 8px;
-      display: flex;
-      justify-content: flex-end;
-      color: var(--maywater-muted);
-      background: none;
-      border: 0;
-    }
-    .full-screen[hidden] { display: none; }
-    .full-screen svg { width: 14px; height: 14px; }
-    @media ${PHONE_LANDSCAPE} { /* the heading is smaller here */
-      .full-screen, nav.full > .burger { padding: 4px 8px; }
-      .full-screen svg, nav.full > .burger svg { width: 10px; height: 10px; }
-    }
-
     /* Months */
     .months {
       display: grid;
@@ -563,19 +515,6 @@
       gap: 1.5em 1em;
       align-items: start;
       --row: 1.6em; /* one day's height */
-    }
-    /* Phones: rows sized so whole months fit the screen (set by #fitToViewport);
-       screen only, so printing keeps its own row heights. */
-    @media screen {
-      .months.fit { --row: var(--fit-row); }
-      .months.fit ol > li { height: var(--fit-row); min-height: 0; line-height: var(--fit-row); }
-      .months.fit .note { line-height: var(--fit-row); }
-      .months.fit .symbol svg { margin-top: -0.5em; } /* taller than a tight row: don't let it push the name down */
-    }
-    /* A phone turned sideways: six months across, text scaled so they fit the width. */
-    .months.phone-landscape {
-      grid-template-columns: repeat(${PHONE_LANDSCAPE_MONTHS}, minmax(0, 1fr));
-      font-size: min(1em, calc((100vw - 2.5rem) / ${PHONE_LANDSCAPE_MONTHS * MIN_MONTH_WIDTH_EM + PHONE_LANDSCAPE_MONTHS - 1}));
     }
     h2 {
       margin: 0 0 0.25em;
@@ -788,6 +727,87 @@
       color: var(--maywater-muted);
     }
 
+    /* --- Phones ---
+       Swipe left/right for months, swipe down for the menu, which then also
+       offers ‹ I dag › for those who can't swipe. */
+
+    .full-screen { display: none; }
+
+    @media ${PHONE} {
+      /* Out of sight, but still there for VoiceOver, which can't swipe the page. */
+      nav { margin-bottom: 0; }
+      nav > button, nav > .burger {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        border: 0;
+        overflow: hidden;
+        clip-path: inset(50%);
+      }
+
+      /* The top right corner, beside the month heading: go full screen or, when that
+         isn't on offer, ☰ — so everything can be reached by tapping. */
+      .full-screen:not([hidden]), nav.full > .burger {
+        display: flex;
+        justify-content: flex-end;
+        position: fixed;
+        top: 0;
+        right: 0;
+        z-index: 2;
+        width: 44px;
+        height: 44px;
+        padding: 6px 8px;
+        color: var(--maywater-muted);
+        background: none;
+        border: 0;
+        overflow: visible;
+        clip-path: none;
+      }
+      .full-screen svg { width: 14px; height: 14px; }
+
+      /* The page is held still, so a menu taller than the screen scrolls by itself. */
+      .panel {
+        --touch: 44px; /* Apple's touch size */
+        position: fixed;
+        top: 0.5em;
+        left: 0.5em;
+        right: 0.5em;
+        width: auto;
+        max-height: calc(100dvh - 1em);
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        touch-action: pan-y;
+      }
+      .panel .phone-only { display: inline-block; min-width: 44px; }
+      .cals li { padding: 0; }
+      .cals label, .panel .actions button { min-height: var(--touch); }
+      .cals input { width: 1.4em; height: 1.4em; }
+      .cals .remove { min-width: 44px; min-height: var(--touch); }
+    }
+
+    /* Sideways, height is scarce: smaller icons, and touch sizes nearer Apple's 28px minimum. */
+    @media ${PHONE_LANDSCAPE} {
+      .full-screen:not([hidden]), nav.full > .burger { padding: 4px 8px; }
+      .full-screen svg, nav.full > .burger svg { width: 10px; height: 10px; }
+      .panel { --touch: 32px; }
+    }
+
+    /* Sideways: six months across, text scaled so they fit the width. */
+    .months.phone-landscape {
+      grid-template-columns: repeat(${PHONE_LANDSCAPE_MONTHS}, minmax(0, 1fr));
+      font-size: min(1em, calc((100vw - 2.5rem) / ${PHONE_LANDSCAPE_MONTHS * MIN_MONTH_WIDTH_EM + PHONE_LANDSCAPE_MONTHS - 1}));
+    }
+
+    /* Rows sized so whole months fit the screen (--fit-row is set by #fitToViewport).
+       Screen only: printing keeps its own row heights. */
+    @media screen {
+      .months.fit { --row: var(--fit-row); }
+      .months.fit ol > li { height: var(--row); min-height: 0; line-height: var(--row); }
+      .months.fit .note { line-height: var(--row); }
+      .months.fit .symbol svg { margin-top: -0.5em; } /* taller than a tight row: don't let it push the name down */
+    }
+
     /* Print: the months shown side by side, day rows filling the page height
        and lining up across months. Page size is set by the component (@page). */
     @media print {
@@ -841,6 +861,11 @@
     }
   `;
 
+  /** A line drawing on a 16×16 grid, in the text colour. */
+  const icon = (path) => `
+    <svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor"
+      stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`;
+
   const shellTemplate = document.createElement('template');
   shellTemplate.innerHTML = `
     <style>${style}</style>
@@ -849,7 +874,7 @@
       <button type="button" data-action="today"></button>
       <button type="button" data-action="next">›</button>
       <button type="button" class="burger" data-action="menu" aria-expanded="false" aria-controls="panel">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        ${icon('M2 4h12M2 8h12M2 12h12')}
       </button>
       <div class="panel" id="panel" part="menu" hidden>
         <h3></h3>
@@ -869,8 +894,9 @@
       </div>
     </nav>
     <div class="months" part="months" aria-live="polite"></div>
-    <button type="button" class="full-screen" hidden>
-      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <button type="button" class="full-screen" data-action="fullScreen"
+      aria-label="${strings.fullScreen}" title="${strings.fullScreen}" hidden>
+      ${icon('M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4')}
     </button>
     <div class="range-tip" hidden><strong></strong><span class="src"></span></div>
   `;
@@ -909,9 +935,54 @@
     return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   }
 
+  /**
+   * An opened calendar file. `handle` is a FileSystemFileHandle (remembered), or
+   * `file` a File (this session only). `calendar` is what parseCalendar found in it.
+   */
+  function newRecord({ id = newId(), handle = null, fileName, visible = true }) {
+    return { id, handle, file: null, fileName, visible, status: 'loading', calendar: null };
+  }
+
+  /** The viewer has to do something before this calendar can be shown. */
+  function needsAttention(status) {
+    return status === 'missing' || status === 'permission';
+  }
+
+  function clamp(value, least, most) {
+    return Math.min(most, Math.max(least, value));
+  }
+
+  /** Today at midnight. */
+  function today() {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  }
+
   function thisMonth() {
     const now = new Date();
     return new Date(now.getFullYear(), now.getMonth(), 1);
+  }
+
+  /** Every date in the month that starts on `first`. */
+  function daysInMonth(first) {
+    const count = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+    return Array.from({ length: count }, (_, index) => addDays(first, index));
+  }
+
+  /** The page's own <style> with this id, added the first time. */
+  function pageStyle(id) {
+    let element = document.getElementById(id);
+    if (!element) {
+      element = document.createElement('style');
+      element.id = id;
+      document.head.append(element);
+    }
+    return element;
+  }
+
+  /** A new copy of the template's one element. */
+  function fromTemplate(template) {
+    return template.content.cloneNode(true).firstElementChild;
   }
 
   // Plan symbols as inline SVG on the same 6×10 box (a capital letter's
@@ -920,7 +991,7 @@
   const SYMBOL_PATHS = { '▼': 'M0 5H6L3 10Z', '▶': 'M0.5 2 5.5 5 0.5 8Z', '■': 'M0 2H6V8H0Z' };
   const SVG = 'http://www.w3.org/2000/svg';
 
-  /** <span class="symbol"><svg>…</svg><span class="sr">▶</span></span>: drawn as the shape, read and copied as the character. */
+  /** The symbol drawn as a shape, but read aloud and copied as the character. */
   function planSymbol(character) {
     const mark = document.createElement('span');
     mark.className = 'symbol';
@@ -929,7 +1000,7 @@
     svg.setAttribute('aria-hidden', 'true');
     const path = document.createElementNS(SVG, 'path');
     path.setAttribute('d', SYMBOL_PATHS[character]);
-    svg.appendChild(path);
+    svg.append(path);
     const text = document.createElement('span');
     text.className = 'sr';
     text.textContent = character;
@@ -957,8 +1028,13 @@
     text.setAttribute('textLength', digits.length * DIGIT);
     text.setAttribute('lengthAdjust', 'spacingAndGlyphs');
     text.textContent = digits;
-    svg.appendChild(text);
+    svg.append(text);
     return svg;
+  }
+
+  /** "1 arbejdsdag", "2 arbejdsdage". */
+  function workdaysText(count) {
+    return `${count} ${count === 1 ? strings.workday : strings.workdays}`;
   }
 
   function capitalize(text) {
@@ -972,8 +1048,7 @@
     #autoCount = 1;
     #phoneLandscape = false;
     #resizeObserver = null;
-    // [{ id, handle, file, fileName, visible, status, calendar }]
-    // handle: FileSystemFileHandle (remembered) — or file: File (this session only)
+    // The opened calendar files, in menu order; see newRecord.
     #records = [];
     #days = new Map();
     // Projects: visible calendars with plan items, in menu order, at most MAX_PROJECTS.
@@ -982,117 +1057,103 @@
     #extraProjects = new Set();
     #message = '';
     #ready = Promise.resolve();
-    // Outside the bar and its menu — the months count as outside (on a phone they fill the screen).
-    #onDocumentClick = (event) => {
-      if (!event.composedPath().includes(this.shadowRoot.querySelector('nav'))) this.#toggleMenu(false);
-    };
-    #onFocus = () => this.reload();
     #touch = null; // { x, y, opensMenu, onDate, scrollsMenu } while a finger is down (phones)
     #printing = false;
-    #onBeforePrint = () => { this.#printing = true; };
-    #onAfterPrint = () => { this.#printing = false; };
-    #onFullScreenChange = () => this.#updateFullScreen();
-    #onWindowResize = () => this.#fitToViewport(); // e.g. the address bar showing or hiding
-    // Drag from a date box: { from, to, pointerId } with YYYY-MM-DD keys, or null.
+    // Drag from a date box: { from, to, listeners } with YYYY-MM-DD keys, or null.
     #range = null;
-    #onRangeMove = (event) => this.#moveRange(event);
-    #onRangeEnd = (event) => {
-      if (event.type === 'keydown' && event.key !== 'Escape') return;
-      if (event.pointerId !== undefined && event.pointerId !== this.#range?.pointerId) return;
-      this.#endRange();
+    #pageListeners = null; // AbortController: removes every listener outside the element at once
+
+    // What each button does, by its data-action.
+    #actions = {
+      previous: () => this.shift(-1),
+      next: () => this.shift(1),
+      today: (button) => {
+        this.goToday();
+        if (button.closest('.panel')) this.#toggleMenu(false);
+      },
+      menu: () => this.#toggleMenu(),
+      open: () => this.#pickFiles(),
+      grant: () => this.#grantAccess(),
+      print: () => {
+        this.#toggleMenu(false);
+        window.print();
+      },
+      remove: (button) => this.removeCalendar(button.closest('li').dataset.id),
+      // Browsers only allow this from a tap. If refused, the icon just stays.
+      fullScreen: () => document.documentElement.requestFullscreen().catch(() => {}),
     };
 
     constructor() {
       super();
       this.attachShadow({ mode: 'open' });
-      this.shadowRoot.appendChild(shellTemplate.content.cloneNode(true));
-      const nav = this.shadowRoot.querySelector('nav');
+      const root = this.shadowRoot;
+      root.append(shellTemplate.content.cloneNode(true));
 
-      nav.addEventListener('click', (event) => {
+      root.addEventListener('click', (event) => {
         const button = event.target.closest('button');
-        if (!button) return;
-        const action = button.dataset.action;
-        if (action === 'previous') this.shift(-1);
-        if (action === 'next') this.shift(1);
-        if (action === 'today') {
-          this.goToday();
-          if (button.closest('.panel')) this.#toggleMenu(false);
-        }
-        if (action === 'menu') this.#toggleMenu();
-        if (action === 'open') this.#pickFiles();
-        if (action === 'grant') this.#grantAccess();
-        if (action === 'print') {
-          this.#toggleMenu(false);
-          window.print();
-        }
-        if (action === 'remove') this.removeCalendar(button.closest('li').dataset.id);
+        if (root.contains(button)) this.#actions[button.dataset.action](button); // not a button in someone's note
+      });
+      this.#panel.addEventListener('change', (event) => this.#onMenuChange(event.target));
+      root.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape' || this.#panel.hidden) return;
+        this.#toggleMenu(false);
+        root.querySelector('.burger').focus();
       });
 
-      nav.addEventListener('change', (event) => {
-        const input = event.target;
-        if (input.type === 'checkbox') this.setCalendarVisible(input.closest('li').dataset.id, input.checked);
-        if (input.type === 'file') {
-          const files = [...input.files];
-          input.value = '';
-          this.#ready = files.reduce((done, file) => done.then(() => this.addCalendar(file)), Promise.resolve());
-        }
-      });
-
-      const months = this.shadowRoot.querySelector('.months');
+      const months = this.#months;
       months.addEventListener('pointerdown', (event) => this.#startRange(event));
       months.addEventListener('selectstart', (event) => {
         if (this.#range) event.preventDefault();
       });
 
-      const fullScreen = this.shadowRoot.querySelector('.full-screen');
-      fullScreen.setAttribute('aria-label', strings.fullScreen);
-      fullScreen.title = strings.fullScreen;
-      // Browsers only allow this from a tap. If refused, the icon just stays.
-      fullScreen.addEventListener('click', () => document.documentElement.requestFullscreen().catch(() => {}));
-
       this.addEventListener('touchstart', (event) => this.#touchStart(event), { passive: true });
       this.addEventListener('touchend', (event) => this.#touchEnd(event), { passive: true });
-
-      this.shadowRoot.addEventListener('keydown', (event) => {
-        if (event.key === 'Escape' && !this.#panel.hidden) {
-          this.#toggleMenu(false);
-          this.shadowRoot.querySelector('.burger').focus();
-        }
-      });
     }
 
     connectedCallback() {
       this.#resizeObserver ??= new ResizeObserver(() => this.#updateAutoCount());
       this.#resizeObserver.observe(this);
-      document.addEventListener('click', this.#onDocumentClick);
-      window.addEventListener('focus', this.#onFocus);
-      window.addEventListener('beforeprint', this.#onBeforePrint);
-      window.addEventListener('afterprint', this.#onAfterPrint);
-      window.addEventListener('resize', this.#onWindowResize);
-      window.visualViewport?.addEventListener('resize', this.#onWindowResize); // pinching
-      document.addEventListener('fullscreenchange', this.#onFullScreenChange);
+      this.#listenToPage();
       this.#restore();
       // Phones: a swipe down at the top opens the menu, so keep the browser's
       // pull-to-refresh out of the way. Maywater owns its page, as with @page.
-      if (!document.getElementById('maywater-view-touch')) {
-        const touch = document.createElement('style');
-        touch.id = 'maywater-view-touch';
-        touch.textContent = `@media ${PHONE} { html { overscroll-behavior-y: contain; } }`;
-        document.head.appendChild(touch);
-      }
+      pageStyle('maywater-view-touch').textContent = `@media ${PHONE} { html { overscroll-behavior-y: contain; } }`;
     }
 
     disconnectedCallback() {
-      this.#resizeObserver?.disconnect();
-      document.removeEventListener('click', this.#onDocumentClick);
-      window.removeEventListener('focus', this.#onFocus);
-      window.removeEventListener('beforeprint', this.#onBeforePrint);
-      window.removeEventListener('afterprint', this.#onAfterPrint);
-      window.removeEventListener('resize', this.#onWindowResize);
-      window.visualViewport?.removeEventListener('resize', this.#onWindowResize);
-      document.removeEventListener('fullscreenchange', this.#onFullScreenChange);
-      document.documentElement.style.touchAction = '';
+      this.#resizeObserver.disconnect();
+      this.#pageListeners.abort();
       this.#endRange();
+      holdPageStill(false);
+    }
+
+    /** Listeners outside the element, removed together when it leaves the page. */
+    #listenToPage() {
+      this.#pageListeners = new AbortController();
+      const { signal } = this.#pageListeners;
+      const on = (target, type, listener) => target?.addEventListener(type, listener, { signal });
+
+      // Outside the bar and its menu — the months count as outside (on a phone they fill the screen).
+      const nav = this.shadowRoot.querySelector('nav');
+      on(document, 'click', (event) => {
+        if (!event.composedPath().includes(nav)) this.#toggleMenu(false);
+      });
+      on(window, 'focus', () => this.reload());
+      on(window, 'beforeprint', () => { this.#printing = true; });
+      on(window, 'afterprint', () => { this.#printing = false; });
+      on(window, 'resize', () => this.#fitToViewport()); // e.g. the address bar showing or hiding
+      on(window.visualViewport, 'resize', () => this.#fitToViewport()); // pinching
+      on(document, 'fullscreenchange', () => this.#updateFullScreen());
+    }
+
+    /** A calendar was ticked or unticked, or files were picked with the plain file input. */
+    #onMenuChange(input) {
+      if (input.type === 'checkbox') this.setCalendarVisible(input.closest('li').dataset.id, input.checked);
+      if (input.type === 'file') {
+        const files = [...input.files];
+        input.value = ''; // so the same file can be picked again
+        this.#ready = this.#addAll(files);
+      }
     }
 
     attributeChangedCallback(name) {
@@ -1105,6 +1166,10 @@
 
     get #storageKey() {
       return `${this.id || 'default'}:calendars`;
+    }
+
+    get #months() {
+      return this.shadowRoot.querySelector('.months');
     }
 
     get #panel() {
@@ -1121,27 +1186,17 @@
     }
 
     get calendars() {
-      return this.#records.map((r) => ({
-        id: r.id,
-        name: r.calendar?.name || r.fileName,
-        fileName: r.fileName,
-        visible: r.visible,
-        status: r.status,
-      }));
+      return this.#records.map(({ id, calendar, fileName, visible, status }) => (
+        { id, name: calendar?.name || fileName, fileName, visible, status }
+      ));
     }
 
     /** Add a FileSystemFileHandle (remembered) or File (this session only). Re-adding the same file is a no-op. */
     async addCalendar(source) {
       const isHandle = typeof source.getFile === 'function';
-      let record = null;
-      for (const r of this.#records) {
-        const same = isHandle
-          ? Boolean(r.handle && (await r.handle.isSameEntry?.(source)))
-          : !r.handle && r.fileName === source.name;
-        if (same) record = r;
-      }
+      let record = await this.#findRecord(source, isHandle);
       if (!record) {
-        record = { id: newId(), handle: null, file: null, fileName: source.name, visible: true, status: 'loading', calendar: null };
+        record = newRecord({ fileName: source.name });
         this.#records.push(record);
       }
       if (isHandle) record.handle = source;
@@ -1149,16 +1204,30 @@
 
       await this.#read(record);
       this.#commit();
-      return this.calendars.find((c) => c.id === record.id);
+      return this.calendars.find((calendar) => calendar.id === record.id);
+    }
+
+    /** The record already showing this file, if any. */
+    async #findRecord(source, isHandle) {
+      if (!isHandle) return this.#records.find((record) => !record.handle && record.fileName === source.name);
+      for (const record of this.#records) {
+        if (record.handle && (await record.handle.isSameEntry?.(source))) return record;
+      }
+      return undefined;
+    }
+
+    /** One at a time, so the menu keeps their order. */
+    async #addAll(sources) {
+      for (const source of sources) await this.addCalendar(source);
     }
 
     removeCalendar(id) {
-      this.#records = this.#records.filter((r) => r.id !== id);
+      this.#records = this.#records.filter((record) => record.id !== id);
       this.#commit();
     }
 
     setCalendarVisible(id, visible) {
-      const record = this.#records.find((r) => r.id === id);
+      const record = this.#records.find((record) => record.id === id);
       if (!record) return;
       record.visible = Boolean(visible);
       this.#commit();
@@ -1166,7 +1235,7 @@
 
     /** Read every calendar from disk again. */
     reload() {
-      this.#ready = Promise.all(this.#records.map((r) => this.#read(r))).then(() => this.#changed());
+      this.#ready = Promise.all(this.#records.map((record) => this.#read(record))).then(() => this.#reindex());
       return this.#ready;
     }
 
@@ -1206,15 +1275,16 @@
         } catch {
           return; // picker cancelled
         }
-        for (const handle of handles) await this.addCalendar(handle);
+        await this.#addAll(handles);
       })();
       return this.#ready;
     }
 
     /** Must run from a click: asks the browser for read access to remembered files. */
     #grantAccess() {
-      const waiting = this.#records.filter((r) => r.status === 'permission');
-      this.#ready = Promise.all(waiting.map((r) => this.#read(r, { ask: true }))).then(() => this.#changed());
+      const waiting = this.#records.filter((record) => record.status === 'permission');
+      this.#ready = Promise.all(waiting.map((record) => this.#read(record, { ask: true })))
+        .then(() => this.#reindex());
       return this.#ready;
     }
 
@@ -1230,15 +1300,15 @@
         }
         if (key !== this.#storageKey) return;
         const restored = saved
-          .filter((s) => s && s.handle)
-          .map((s) => ({ id: s.id, handle: s.handle, file: null, fileName: s.handle.name, visible: s.visible !== false, status: 'loading', calendar: null }));
+          .filter((entry) => entry?.handle)
+          .map(({ id, handle, visible }) => newRecord({ id, handle, fileName: handle.name, visible: visible !== false }));
         // Keep anything opened while the remembered list was loading.
         const addedMeanwhile = this.#records;
         this.#records = [...restored, ...addedMeanwhile];
         this.#reindex();
-        await Promise.all(restored.map((r) => this.#read(r)));
+        await Promise.all(restored.map((record) => this.#read(record)));
         if (addedMeanwhile.length) this.#commit();
-        else this.#changed();
+        else this.#reindex();
       })();
       this.#ready = load;
       return load;
@@ -1246,10 +1316,12 @@
 
     /** Persist the list (handles + visibility), then redraw and notify. */
     #commit() {
-      const saved = this.#records.filter((r) => r.handle).map((r) => ({ id: r.id, handle: r.handle, visible: r.visible }));
+      const saved = this.#records
+        .filter((record) => record.handle)
+        .map(({ id, handle, visible }) => ({ id, handle, visible }));
       const failed = () => {
         this.#message = strings.saveError;
-        this.#renderMenu(strings);
+        this.#renderMenu();
       };
       this.#message = '';
       try {
@@ -1257,24 +1329,24 @@
       } catch {
         failed();
       }
-      this.#changed();
-    }
-
-    #changed() {
       this.#reindex();
     }
 
+    /** The records changed: work out the days and projects again, and redraw. */
     #reindex() {
-      const visible = this.#records.filter((r) => r.visible && r.calendar);
-      const shown = visible.map((r) => ({ ...r.calendar, name: r.calendar.name || r.fileName }));
+      const visible = this.#records.filter((record) => record.visible && record.calendar);
+      const shown = visible.map((record) => ({ ...record.calendar, name: record.calendar.name || record.fileName }));
       this.#days = indexDays(shown);
       this.#projects = [];
       this.#extraProjects = new Set();
       visible.forEach((record, i) => {
         const { activities, milestones } = planItems([shown[i]]);
         if (!activities.length && !milestones.length) return;
-        if (this.#projects.length < MAX_PROJECTS) this.#projects.push({ id: record.id, name: shown[i].name, activities, milestones });
-        else this.#extraProjects.add(record.id);
+        if (this.#projects.length < MAX_PROJECTS) {
+          this.#projects.push({ id: record.id, name: shown[i].name, activities, milestones });
+        } else {
+          this.#extraProjects.add(record.id);
+        }
       });
       this.render();
     }
@@ -1286,9 +1358,13 @@
 
     // --- Navigation ----------------------------------------------------------
 
+    /** As many months as fit the width, unless the page asks for a number. */
+    get #isAutoMonths() {
+      return (this.getAttribute('months') || 'auto') === 'auto';
+    }
+
     get monthCount() {
-      const value = this.getAttribute('months');
-      if (value && value !== 'auto') return Math.min(MAX_MONTHS, Math.max(1, parseInt(value, 10) || 1));
+      if (!this.#isAutoMonths) return clamp(parseInt(this.getAttribute('months'), 10) || 1, 1, MAX_MONTHS);
       if (isPhoneLandscape()) return PHONE_LANDSCAPE_MONTHS;
       return this.#autoCount;
     }
@@ -1317,41 +1393,38 @@
       const fontSize = parseFloat(getComputedStyle(this).fontSize) || 16;
       const gap = fontSize; // matches the 1em column gap
       const columnWidth = MIN_MONTH_WIDTH_EM * fontSize;
-      const count = Math.max(1, Math.min(MAX_MONTHS, Math.floor((this.clientWidth + gap) / (columnWidth + gap))));
+      const count = clamp(Math.floor((this.clientWidth + gap) / (columnWidth + gap)), 1, MAX_MONTHS);
       const phone = isPhoneLandscape();
       if (count !== this.#autoCount || phone !== this.#phoneLandscape) {
         this.#autoCount = count;
         this.#phoneLandscape = phone;
-        if (!this.hasAttribute('months') || this.getAttribute('months') === 'auto') this.render();
+        if (this.#isAutoMonths) this.render();
       }
     }
 
     // --- Rendering -----------------------------------------------------------
 
     render() {
-      const lang = LANG;
-      const t = strings;
       const [previous, today, next, burger] = this.shadowRoot.querySelectorAll('nav > button');
-      burger.setAttribute('aria-label', t.menu);
-      burger.title = t.menu;
-      burger.classList.toggle('attention', this.#records.some((r) => r.status === 'missing' || r.status === 'permission'));
-      previous.setAttribute('aria-label', t.previous);
-      previous.title = t.previous;
-      next.setAttribute('aria-label', t.next);
-      next.title = t.next;
-      today.textContent = t.today;
-      this.#renderMenu(t);
+      burger.setAttribute('aria-label', strings.menu);
+      burger.title = strings.menu;
+      burger.classList.toggle('attention', this.#records.some((record) => needsAttention(record.status)));
+      previous.setAttribute('aria-label', strings.previous);
+      previous.title = strings.previous;
+      next.setAttribute('aria-label', strings.next);
+      next.title = strings.next;
+      today.textContent = strings.today;
+      this.#renderMenu();
       this.#updatePrintLayout();
 
       const start = this.start;
-      const plan = this.#visiblePlan(start, this.monthCount, lang);
+      const plan = this.#visiblePlan(start, this.monthCount);
       const fragment = document.createDocumentFragment();
       for (let i = 0; i < this.monthCount; i++) {
-        fragment.appendChild(this.#renderMonth(start.getFullYear(), start.getMonth() + i, lang, t, plan));
+        fragment.append(this.#renderMonth(new Date(start.getFullYear(), start.getMonth() + i, 1), plan));
       }
-      const months = this.shadowRoot.querySelector('.months');
-      const auto = !this.hasAttribute('months') || this.getAttribute('months') === 'auto';
-      months.classList.toggle('phone-landscape', auto && isPhoneLandscape());
+      const months = this.#months;
+      months.classList.toggle('phone-landscape', this.#isAutoMonths && isPhoneLandscape());
       months.style.setProperty('--plan-lanes', plan.lanes);
       months.replaceChildren(fragment);
       if (this.#range) this.#paintRange(); // e.g. calendars re-read mid-drag
@@ -1359,45 +1432,305 @@
       this.#updateFullScreen();
     }
 
+    #renderMenu() {
+      const panel = this.#panel;
+      panel.querySelector('h3').textContent = strings.menu;
+      panel.querySelector('.open').textContent = strings.open;
+      panel.querySelector('.today-action').textContent = strings.today;
+      panel.querySelector('.previous-action').setAttribute('aria-label', strings.previous);
+      panel.querySelector('.next-action').setAttribute('aria-label', strings.next);
+      panel.querySelector('.print').textContent = strings.print;
+      const grant = panel.querySelector('.grant');
+      grant.textContent = strings.grant;
+      grant.hidden = !this.#records.some((record) => record.status === 'permission');
+      panel.querySelector('.hint').textContent = this.#canRemember ? strings.hint : strings.hintNoHandles;
+      panel.querySelector('.empty').textContent = this.#records.length ? '' : strings.empty;
+      panel.querySelector('.message').textContent = this.#message;
+
+      const rows = this.calendars.map((calendar) => {
+        const row = fromTemplate(calendarRowTemplate);
+        row.dataset.id = calendar.id;
+        row.querySelector('input').checked = calendar.visible;
+        const name = row.querySelector('.cal-name');
+        name.textContent = calendar.name;
+        name.title = calendar.fileName;
+        const project = this.#projects.findIndex(({ id }) => id === calendar.id);
+        const swatch = planSymbol('■').querySelector('svg');
+        swatch.classList.add('swatch', project >= 0 ? `p${project + 1}` : 'other');
+        name.before(swatch);
+        const status = row.querySelector('.status');
+        const tooMany = this.#extraProjects.has(calendar.id);
+        status.textContent = tooMany ? strings.tooManyProjects : strings.status[calendar.status] || '';
+        status.classList.toggle('problem', tooMany || needsAttention(calendar.status));
+        const remove = row.querySelector('.remove');
+        remove.setAttribute('aria-label', `${strings.remove} ${calendar.name}`);
+        remove.title = strings.remove;
+        return row;
+      });
+      panel.querySelector('.cals').replaceChildren(...rows);
+    }
+
     /**
-     * On a phone, size the rows so the months fit the visible screen, upright (one
-     * month) and sideways (six): the screen height, less the page margin above
-     * (taken as the same below), the nav, the month heading and the work-day
-     * total, shared by 31 rows. With nothing to scroll, the page is also held
-     * still: dragging only opens or closes the menu. (While a pulled-down page
-     * bounces, Safari reports a shorter screen, and the rows would shrink with it.)
+     * The plan items in the months shown, by day. Each project gets its own block
+     * of lanes (project 1 at the right edge, then 2, then 3), assigned over the
+     * whole range shown so an activity keeps its lane from one month to the next.
+     */
+    #visiblePlan(start, monthCount) {
+      const first = start;
+      const last = new Date(start.getFullYear(), start.getMonth() + monthCount, 0);
+
+      const bars = new Map(); // YYYY-MM-DD → [{ lane, first, last, title, project }]
+      const names = new Map(); // YYYY-MM-DD → [{ symbol, text, milestone, project }]
+      const add = (map, key, value) => map.set(key, [...(map.get(key) || []), value]);
+      let lanes = 0;
+      this.#projects.forEach((project, index) => {
+        const shown = project.activities.filter(({ start, end }) => end >= first && start <= last);
+        const assigned = assignLanes(shown);
+        for (const activity of assigned.activities) {
+          const dates = `${FORMAT.date.format(activity.start)} – ${FORMAT.date.format(activity.end)}`;
+          // Hover text on the bar and the ▼ name: work days in the whole activity, both ends included.
+          const workdays = workdaysText(workingDaysBetween(activity.start, activity.end, this.#days));
+          const title = `${activity.name ? `${activity.name} · ` : ''}${workdays} · ${dates} (${project.name})`;
+          const from = activity.start < first ? first : activity.start;
+          const to = activity.end > last ? last : activity.end;
+          for (let date = from; date <= to; date = addDays(date, 1)) {
+            add(bars, toKey(date), {
+              lane: lanes + activity.lane,
+              first: date.getTime() === activity.start.getTime(),
+              last: date.getTime() === activity.end.getTime(),
+              title,
+              project: index,
+            });
+          }
+          if (activity.name && activity.start >= first) {
+            add(names, toKey(activity.start), { symbol: '▼', text: activity.name, project: index, title });
+          }
+        }
+        lanes += assigned.lanes;
+        for (const milestone of project.milestones) {
+          if (milestone.start < first || milestone.start > last) continue;
+          add(names, toKey(milestone.start), { symbol: '▶', text: milestone.name, milestone: true, project: index });
+        }
+      });
+      return { lanes, bars, names };
+    }
+
+    /** One month: heading, day rows, week numbers and the work-day total. `first` is its 1st. */
+    #renderMonth(first, plan) {
+      const section = fromTemplate(monthTemplate);
+      const days = daysInMonth(first);
+
+      this.#renderHeading(section, first);
+      section.querySelector('ol').append(...days.map((date) => this.#renderDay(date, plan)));
+      section.querySelector('.days').style.setProperty('--missing', ROWS - days.length);
+      this.#renderWeekNumbers(section, first, days.length);
+      this.#renderSummary(section, first);
+      return section;
+    }
+
+    #renderHeading(section, first) {
+      const heading = section.querySelector('h2');
+      heading.textContent = capitalize(FORMAT.month.format(first));
+      heading.id = `m-${toKey(first).slice(0, 7)}`;
+      section.setAttribute('aria-labelledby', heading.id);
+    }
+
+    #renderDay(date, plan) {
+      const key = toKey(date);
+      const { kind, items } = this.#days.get(key) ?? { kind: null, items: [] };
+
+      const row = fromTemplate(dayTemplate);
+      row.dataset.date = key;
+      if (kind === 'NON-WORKING') row.classList.add('off');
+      if (kind === 'PARTIAL-NON-WORKING') row.classList.add('partial');
+      if (key === toKey(new Date())) {
+        row.classList.add('today');
+        row.setAttribute('aria-current', 'date');
+      }
+
+      const weekday = row.querySelector('.wd');
+      weekday.textContent = FORMAT.weekday.format(date).toUpperCase();
+      weekday.title = FORMAT.fullDate.format(date);
+
+      const number = row.querySelector('.num');
+      number.textContent = date.getDate();
+      number.dateTime = key;
+
+      this.#renderNames(row, items, plan.names.get(key) ?? []);
+      this.#renderBars(row, plan.bars.get(key) ?? []);
+      this.#renderSourceTip(row, date, items);
+      row.querySelector('slot').name = key;
+      return row;
+    }
+
+    /** Next to the date: holiday names first, then activities (▼) and milestones (▶) that start here. */
+    #renderNames(row, items, planNames) {
+      const holidays = items.filter((item) => item.kind && item.name).map((item) => item.name);
+      const names = row.querySelector('.name');
+      names.textContent = [...new Set(holidays)].join(' · ');
+
+      for (const { symbol, text, milestone, project, title } of planNames) {
+        const name = document.createElement('span');
+        if (title) name.title = title;
+        name.className = milestone ? 'plan-name milestone' : 'plan-name';
+        if (project) name.classList.add(`p${project + 1}`);
+        if (names.textContent) name.append(' · ');
+        name.append(planSymbol(symbol));
+        if (text) name.append(` ${text}`);
+        names.append(name);
+      }
+      if (names.textContent) row.querySelector('.note').title = names.textContent;
+    }
+
+    /** This day's piece of each activity bar. */
+    #renderBars(row, bars) {
+      for (const { lane, first, last, title, project } of bars) {
+        const bar = document.createElement('span');
+        bar.className = 'bar';
+        bar.classList.toggle('first', first);
+        bar.classList.toggle('last', last);
+        if (project) bar.classList.add(`p${project + 1}`);
+        bar.style.setProperty('--lane', lane);
+        bar.title = title;
+        row.querySelector('.plan').append(bar);
+      }
+    }
+
+    /** Tooltip on the date label listing what shaded the day, and from which calendar. */
+    #renderSourceTip(row, date, items) {
+      const shading = items.filter((item) => strings.kinds[item.kind]);
+      if (!shading.length) return;
+
+      const tip = document.createElement('span');
+      tip.className = 'tip';
+      tip.id = `tip-${toKey(date)}`;
+      tip.setAttribute('role', 'tooltip');
+
+      const title = document.createElement('strong');
+      title.textContent = capitalize(FORMAT.fullDate.format(date));
+      const list = document.createElement('ul');
+      for (const { kind, name, calendar } of shading) {
+        const entry = document.createElement('li');
+        const source = document.createElement('span');
+        source.className = 'src';
+        source.textContent = `(${calendar})`;
+        entry.append(name ? `${strings.kinds[kind]}: ${name} ` : `${strings.kinds[kind]} `, source);
+        list.append(entry);
+      }
+      tip.append(title, list);
+
+      const label = row.querySelector('.label');
+      label.append(tip);
+      label.tabIndex = 0;
+      label.setAttribute('aria-describedby', tip.id);
+      row.querySelector('.wd').removeAttribute('title'); // the tip replaces it
+    }
+
+    /**
+     * One faint week number per week, over its Monday–Saturday rows so Sundays stay
+     * free. A week split with another month is drawn as if it were whole (its
+     * Monday may lie before the 1st, its Saturday after the last day) and the
+     * month's edges clip it.
+     */
+    #renderWeekNumbers(section, first, lastDay) {
+      const weeks = section.querySelector('.weeks');
+      weeks.style.setProperty('--rows', lastDay);
+      const firstMonday = 1 - ((first.getDay() + 6) % 7); // may be ≤ 0: in the previous month
+      for (let monday = firstMonday; monday <= lastDay; monday += 7) {
+        const saturday = monday + 5;
+        if (saturday < 1) continue; // only the Sunday is in this month: nothing to show
+        const mark = document.createElement('div');
+        mark.className = 'week-mark';
+        mark.style.setProperty('--from', monday - 1);
+        mark.style.setProperty('--count', 6);
+        mark.append(weekNumber(isoWeek(addDays(first, monday - 1))));
+        weeks.append(mark);
+      }
+    }
+
+    /** Work days in the month and, in the current month, how many are left. */
+    #renderSummary(section, first) {
+      const isCurrentMonth = first.getTime() === thisMonth().getTime();
+      const count = workingDays(first.getFullYear(), first.getMonth(), this.#days, isCurrentMonth ? today() : null);
+      const summary = section.querySelector('.summary');
+      if (!count) summary.textContent = strings.noData;
+      else summary.textContent = workdaysText(count.total);
+      if (count && isCurrentMonth) summary.append(` · ${count.remaining} ${strings.left}`);
+    }
+
+    // --- Printing ------------------------------------------------------------
+    /** Print layout for the months shown: columns per page and the page's @page size. */
+    get printLayout() {
+      const count = this.monthCount;
+      // 1–2 months: one portrait page. 3–6: one landscape page. More: landscape pages of 6.
+      // The column count depends only on the orientation (2 or 6), so every month has
+      // the same width on every page: 1 month uses half a portrait page, 3 half a landscape one.
+      const orientation = count <= 2 ? 'portrait' : 'landscape';
+      const columns = orientation === 'portrait' ? 2 : 6;
+      return { orientation, columns };
+    }
+
+    #updatePrintLayout() {
+      const { orientation, columns } = this.printLayout;
+      const [short, long] = A4;
+      const size = orientation === 'portrait' ? `${short} ${long}` : `${long} ${short}`;
+      // Maywater is the only content on the page, so it owns the page size.
+      pageStyle('maywater-view-page').textContent = `@page { size: ${size}; margin: ${PRINT_MARGIN}; }`;
+      const months = this.#months;
+      months.style.setProperty('--print-columns', columns);
+      const height = orientation === 'portrait' ? long : short;
+      months.style.setProperty('--print-height', `calc(${height} - 2 * ${PRINT_MARGIN})`);
+    }
+
+    // --- Phones: fitting the screen ------------------------------------------
+
+    /**
+     * Size the rows so the months fit the screen, upright (one month) and sideways
+     * (six). With nothing to scroll, the page is also held still: dragging only
+     * opens or closes the menu. (While a pulled-down page bounces, Safari reports a
+     * shorter screen, and the rows would shrink with it.)
      */
     #fitToViewport() {
-      const months = this.shadowRoot.querySelector('.months');
+      const months = this.#months;
       const sideways = months.classList.contains('phone-landscape');
       const fit = sideways || isPhonePortrait();
       months.classList.toggle('fit', fit);
-      const section = months.querySelector('section');
-      const list = section?.querySelector('ol');
-      const zoom = window.visualViewport; // its height shrinks when pinched larger
-      const screen = zoom ? zoom.height * zoom.scale : window.innerHeight;
-      const page = document.documentElement.style;
-      page.touchAction = '';
-      if (isZoomed()) return; // let a finger move around the enlarged page
-      if (!fit || !list || !screen) return;
-      const margin = this.getBoundingClientRect().top + window.scrollY;
-      const nav = this.shadowRoot.querySelector('nav').offsetHeight;
-      const current = list.getBoundingClientRect().height / list.children.length;
-      const overhead = section.getBoundingClientRect().height - current * ROWS; // heading and total
-      const row = (screen - 2 * margin - nav - overhead) / ROWS;
-      const least = sideways ? 6 : 12; // sideways the text is about half the size
+      if (!fit || isZoomed()) { // zoomed: let a finger move around the enlarged page
+        holdPageStill(false);
+        return;
+      }
+      const row = this.#fittingRowHeight();
+      const least = sideways ? 6 : 12; // px; sideways the text is about half the size
       months.style.setProperty('--fit-row', `${Math.max(least, row)}px`);
-      if (row >= least && (sideways || this.monthCount === 1)) page.touchAction = 'pinch-zoom'; // no panning
+      holdPageStill(row >= least && (sideways || this.monthCount === 1));
     }
 
-    /** The corner on a phone: the full-screen icon in a browser tab that can go full screen and hasn't, otherwise ☰. */
+    /**
+     * The screen height, less the page margin above (taken as the same below), the
+     * nav, the month heading and the work-day total, shared by 31 rows.
+     */
+    #fittingRowHeight() {
+      const zoom = window.visualViewport; // its height shrinks when pinched larger
+      const screen = zoom ? zoom.height * zoom.scale : window.innerHeight;
+      const margin = this.getBoundingClientRect().top + window.scrollY;
+      const nav = this.shadowRoot.querySelector('nav').offsetHeight;
+
+      const section = this.shadowRoot.querySelector('section');
+      const list = section.querySelector('ol');
+      const currentRow = list.getBoundingClientRect().height / list.children.length;
+      const headingAndTotal = section.getBoundingClientRect().height - currentRow * ROWS;
+
+      return (screen - 2 * margin - nav - headingAndTotal) / ROWS;
+    }
+
+    /** The corner on a phone: the full-screen icon in a tab that can go full screen and hasn't, otherwise ☰. */
     #updateFullScreen() {
       const offer = isPhone() && Boolean(document.fullscreenEnabled) && !document.fullscreenElement && !isInstalled();
       this.shadowRoot.querySelector('.full-screen').hidden = !offer;
       this.shadowRoot.querySelector('nav').classList.toggle('full', isPhone() && !offer);
     }
 
-    // --- Swipes (phones) -----------------------------------------------------
+    // --- Phones: swipes ------------------------------------------------------
 
     #touchStart(event) {
       this.#touch = null;
@@ -1406,7 +1739,8 @@
       const onDate = event.composedPath().some((node) => node.classList?.contains('label')); // drag-to-count
       const panel = this.#panel;
       // Swiping up in a menu taller than the screen scrolls it; at its end, it closes the menu.
-      const scrollsMenu = panel.scrollTop + panel.clientHeight < panel.scrollHeight - 1 && event.composedPath().includes(panel);
+      const moreBelow = panel.scrollTop + panel.clientHeight < panel.scrollHeight - 1;
+      const scrollsMenu = moreBelow && event.composedPath().includes(panel);
       const opensMenu = (window.scrollY || 0) <= 0 && !document.fullscreenElement;
       this.#touch = { x, y, opensMenu, onDate, scrollsMenu };
     }
@@ -1438,19 +1772,23 @@
       // (The capture sits on the element touched — the letter or the number — not on the box.)
       if (event.target.hasPointerCapture?.(event.pointerId)) event.target.releasePointerCapture(event.pointerId);
       this.#endRange();
-      this.#range = { from: day.dataset.date, to: day.dataset.date, pointerId: event.pointerId };
-      this.shadowRoot.querySelector('.months').classList.add('selecting');
-      window.addEventListener('pointermove', this.#onRangeMove);
-      window.addEventListener('pointerup', this.#onRangeEnd);
-      window.addEventListener('pointercancel', this.#onRangeEnd);
-      window.addEventListener('keydown', this.#onRangeEnd);
-      window.addEventListener('blur', this.#onRangeEnd);
+      this.#range = { from: day.dataset.date, to: day.dataset.date, listeners: new AbortController() };
+      this.#months.classList.add('selecting');
+
+      const { signal } = this.#range.listeners;
+      const on = (type, listener) => window.addEventListener(type, listener, { signal });
+      const isSameFinger = (other) => other.pointerId === event.pointerId;
+      on('pointermove', (move) => { if (isSameFinger(move)) this.#moveRange(move); });
+      on('pointerup', (up) => { if (isSameFinger(up)) this.#endRange(); });
+      on('pointercancel', (cancel) => { if (isSameFinger(cancel)) this.#endRange(); });
+      on('keydown', (key) => { if (key.key === 'Escape') this.#endRange(); });
+      on('blur', () => this.#endRange());
+
       this.#paintRange();
       this.#placeRangeTip(event);
     }
 
     #moveRange(event) {
-      if (!this.#range || event.pointerId !== this.#range.pointerId) return;
       // The day under the pointer; between months or outside them, keep the last one.
       const day = event.composedPath().find((node) => node instanceof Element && node.matches('ol > li[data-date]'));
       if (day && this.shadowRoot.contains(day) && day.dataset.date !== this.#range.to) {
@@ -1462,13 +1800,9 @@
 
     #endRange() {
       if (!this.#range) return;
+      this.#range.listeners.abort();
       this.#range = null;
-      window.removeEventListener('pointermove', this.#onRangeMove);
-      window.removeEventListener('pointerup', this.#onRangeEnd);
-      window.removeEventListener('pointercancel', this.#onRangeEnd);
-      window.removeEventListener('keydown', this.#onRangeEnd);
-      window.removeEventListener('blur', this.#onRangeEnd);
-      this.shadowRoot.querySelector('.months').classList.remove('selecting');
+      this.#months.classList.remove('selecting');
       this.shadowRoot.querySelector('.range-tip').hidden = true;
       for (const li of this.shadowRoot.querySelectorAll('li.in-range')) li.classList.remove('in-range');
     }
@@ -1482,18 +1816,16 @@
         li.classList.toggle('in-range', key >= first && key <= last);
       }
 
-      const t = strings;
       const tip = this.shadowRoot.querySelector('.range-tip');
       const hasData = [...this.#days.values()].some((entry) => entry.kind);
       const count = workingDaysBetween(fromKey(first), fromKey(last), this.#days);
-      tip.querySelector('strong').textContent = hasData ? `${count} ${count === 1 ? t.workday : t.workdays}` : t.noData;
+      tip.querySelector('strong').textContent = hasData ? workdaysText(count) : strings.noData;
 
       const firstDate = fromKey(first);
       const lastDate = fromKey(last);
-      const options = { day: 'numeric', month: 'short' };
-      if (firstDate.getFullYear() !== lastDate.getFullYear()) options.year = 'numeric';
-      const format = new Intl.DateTimeFormat(LANG, options);
-      tip.querySelector('.src').textContent = first === last ? format.format(firstDate) : `${format.format(firstDate)} – ${format.format(lastDate)}`;
+      const format = firstDate.getFullYear() === lastDate.getFullYear() ? FORMAT.dateNoYear : FORMAT.date;
+      const dates = first === last ? [firstDate] : [firstDate, lastDate];
+      tip.querySelector('.src').textContent = dates.map((date) => format.format(date)).join(' – ');
       tip.hidden = false;
     }
 
@@ -1509,257 +1841,6 @@
       if (y + height > window.innerHeight - 4) y = event.clientY - offset - height;
       tip.style.left = `${Math.max(4, x)}px`;
       tip.style.top = `${Math.max(4, y)}px`;
-    }
-
-    /** Print layout for the months shown: columns per page and the page's @page size. */
-    get printLayout() {
-      const count = this.monthCount;
-      // 1–2 months: one portrait page. 3–6: one landscape page. More: landscape pages of 6.
-      // The column count depends only on the orientation (2 or 6), so every month has
-      // the same width on every page: 1 month uses half a portrait page, 3 half a landscape one.
-      const orientation = count <= 2 ? 'portrait' : 'landscape';
-      const columns = orientation === 'portrait' ? 2 : 6;
-      return { orientation, columns };
-    }
-
-    #updatePrintLayout() {
-      const { orientation, columns } = this.printLayout;
-      const [short, long] = A4;
-      const size = orientation === 'portrait' ? `${short} ${long}` : `${long} ${short}`;
-      // Maywater is the only content on the page, so it owns the page size.
-      let page = document.getElementById('maywater-view-page');
-      if (!page) {
-        page = document.createElement('style');
-        page.id = 'maywater-view-page';
-        document.head.appendChild(page);
-      }
-      page.textContent = `@page { size: ${size}; margin: ${PRINT_MARGIN}; }`;
-      const months = this.shadowRoot.querySelector('.months');
-      months.style.setProperty('--print-columns', columns);
-      months.style.setProperty('--print-height', `calc(${orientation === 'portrait' ? long : short} - 2 * ${PRINT_MARGIN})`);
-    }
-
-    #renderMenu(t) {
-      const panel = this.#panel;
-      panel.querySelector('h3').textContent = t.menu;
-      panel.querySelector('.open').textContent = t.open;
-      panel.querySelector('.today-action').textContent = t.today;
-      panel.querySelector('.previous-action').setAttribute('aria-label', t.previous);
-      panel.querySelector('.next-action').setAttribute('aria-label', t.next);
-      panel.querySelector('.print').textContent = t.print;
-      const grant = panel.querySelector('.grant');
-      grant.textContent = t.grant;
-      grant.hidden = !this.#records.some((r) => r.status === 'permission');
-      panel.querySelector('.hint').textContent = this.#canRemember ? t.hint : t.hintNoHandles;
-      panel.querySelector('.empty').textContent = this.#records.length ? '' : t.empty;
-      panel.querySelector('.message').textContent = this.#message;
-
-      const rows = this.calendars.map((calendar) => {
-        const row = calendarRowTemplate.content.cloneNode(true).firstElementChild;
-        row.dataset.id = calendar.id;
-        row.querySelector('input').checked = calendar.visible;
-        const name = row.querySelector('.cal-name');
-        name.textContent = calendar.name;
-        name.title = calendar.fileName;
-        const project = this.#projects.findIndex((p) => p.id === calendar.id);
-        const swatch = planSymbol('■').querySelector('svg');
-        swatch.classList.add('swatch', project >= 0 ? `p${project + 1}` : 'other');
-        name.before(swatch);
-        const status = row.querySelector('.status');
-        const tooMany = this.#extraProjects.has(calendar.id);
-        status.textContent = tooMany ? t.tooManyProjects : t.status[calendar.status] || '';
-        status.classList.toggle('problem', tooMany || calendar.status === 'missing' || calendar.status === 'permission');
-        const remove = row.querySelector('.remove');
-        remove.setAttribute('aria-label', `${t.remove} ${calendar.name}`);
-        remove.title = t.remove;
-        return row;
-      });
-      panel.querySelector('.cals').replaceChildren(...rows);
-    }
-
-    /**
-     * The plan items in the months shown, by day. Each project gets its own block
-     * of lanes (project 1 at the right edge, then 2, then 3), assigned over the
-     * whole range shown so an activity keeps its lane from one month to the next.
-     */
-    #visiblePlan(start, monthCount, lang) {
-      const first = start;
-      const last = new Date(start.getFullYear(), start.getMonth() + monthCount, 0);
-      const format = new Intl.DateTimeFormat(lang, { day: 'numeric', month: 'short', year: 'numeric' });
-
-      const bars = new Map(); // YYYY-MM-DD → [{ lane, first, last, title, project }]
-      const names = new Map(); // YYYY-MM-DD → [{ symbol, text, milestone, project }]
-      const add = (map, key, value) => map.set(key, [...(map.get(key) || []), value]);
-      let lanes = 0;
-      this.#projects.forEach((project, index) => {
-        const shown = project.activities.filter((a) => a.end >= first && a.start <= last);
-        const assigned = assignLanes(shown);
-        for (const activity of assigned.activities) {
-          const dates = `${format.format(activity.start)} – ${format.format(activity.end)}`;
-          // Hover text on the bar and the ▼ name: work days in the whole activity, both ends included.
-          const count = workingDaysBetween(activity.start, activity.end, this.#days);
-          const workdays = `${count} ${count === 1 ? strings.workday : strings.workdays}`;
-          const title = `${activity.name ? `${activity.name} · ` : ''}${workdays} · ${dates} (${project.name})`;
-          const from = activity.start < first ? first : activity.start;
-          const to = activity.end > last ? last : activity.end;
-          for (let date = from; date <= to; date = addDays(date, 1)) {
-            add(bars, toKey(date), {
-              lane: lanes + activity.lane,
-              first: date.getTime() === activity.start.getTime(),
-              last: date.getTime() === activity.end.getTime(),
-              title,
-              project: index,
-            });
-          }
-          if (activity.name && activity.start >= first) add(names, toKey(activity.start), { symbol: '▼', text: activity.name, project: index, title });
-        }
-        lanes += assigned.lanes;
-        for (const milestone of project.milestones) {
-          if (milestone.start < first || milestone.start > last) continue;
-          add(names, toKey(milestone.start), { symbol: '▶', text: milestone.name, milestone: true, project: index });
-        }
-      });
-      return { lanes, bars, names };
-    }
-
-    #renderMonth(year, monthIndex, lang, t, plan) {
-      const first = new Date(year, monthIndex, 1);
-      year = first.getFullYear();
-      const month = first.getMonth();
-      const now = new Date();
-      const todayDate = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-      const todayKey = toKey(todayDate);
-      const isCurrentMonth = todayDate.getFullYear() === year && todayDate.getMonth() === month;
-
-      const monthFormat = new Intl.DateTimeFormat(lang, { month: 'long', year: 'numeric' });
-      const weekdayNarrow = new Intl.DateTimeFormat(lang, { weekday: 'narrow' });
-      const weekdayLong = new Intl.DateTimeFormat(lang, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
-
-      const section = monthTemplate.content.cloneNode(true).firstElementChild;
-      const heading = section.querySelector('h2');
-      heading.textContent = capitalize(monthFormat.format(first));
-      heading.id = `m-${toKey(first).slice(0, 7)}`;
-      section.setAttribute('aria-labelledby', heading.id);
-
-      const list = section.querySelector('ol');
-      const lastDay = new Date(year, month + 1, 0).getDate();
-
-      for (let day = 1; day <= lastDay; day++) {
-        const date = new Date(year, month, day);
-        const key = toKey(date);
-        const info = this.#days.get(key);
-        const items = info?.items || [];
-
-        const li = dayTemplate.content.cloneNode(true).firstElementChild;
-        li.dataset.date = key;
-        if (info?.kind === 'NON-WORKING') li.classList.add('off');
-        if (info?.kind === 'PARTIAL-NON-WORKING') li.classList.add('partial');
-        // Names: only events that carry a kind are drawn for now.
-        const named = items.filter((item) => item.kind && item.name);
-        if (key === todayKey) {
-          li.classList.add('today');
-          li.setAttribute('aria-current', 'date');
-        }
-
-        const wd = li.querySelector('.wd');
-        wd.textContent = weekdayNarrow.format(date).toUpperCase();
-        wd.title = weekdayLong.format(date);
-
-        const num = li.querySelector('.num');
-        num.textContent = day;
-        num.dateTime = key;
-
-        const names = [...new Set(named.map((item) => item.name))].join(' · ');
-        const nameElement = li.querySelector('.name');
-        nameElement.textContent = names;
-        for (const { symbol, text, milestone, project, title } of plan.names.get(key) || []) {
-          const span = document.createElement('span');
-          if (title) span.title = title;
-          span.className = milestone ? 'plan-name milestone' : 'plan-name';
-          if (project) span.classList.add(`p${project + 1}`);
-          if (nameElement.textContent) span.append(' · ');
-          span.append(planSymbol(symbol));
-          if (text) span.append(` ${text}`);
-          nameElement.appendChild(span);
-        }
-        if (nameElement.textContent) li.querySelector('.note').title = nameElement.textContent;
-
-        const lanes = li.querySelector('.plan');
-        for (const bar of plan.bars.get(key) || []) {
-          const element = document.createElement('span');
-          element.className = 'bar';
-          element.classList.toggle('first', bar.first);
-          element.classList.toggle('last', bar.last);
-          if (bar.project) element.classList.add(`p${bar.project + 1}`);
-          element.style.setProperty('--lane', bar.lane);
-          element.title = bar.title;
-          lanes.appendChild(element);
-        }
-
-        const shading = items.filter((item) => t.kinds[item.kind]);
-        if (shading.length) this.#addSourceTip(li, key, wd.title, shading, t);
-
-        li.querySelector('slot').name = key;
-
-
-        list.appendChild(li);
-      }
-
-      // One faint week number per week, over its Monday–Saturday rows so Sundays stay
-      // free. A week split with another month is drawn as if it were whole (its
-      // Monday may lie before the 1st, its Saturday after the last day) and the
-      // month's edges clip it.
-      const weeks = section.querySelector('.weeks');
-      weeks.style.setProperty('--rows', lastDay);
-      section.querySelector('.days').style.setProperty('--missing', ROWS - lastDay);
-      const firstMonday = 1 - ((first.getDay() + 6) % 7); // may be ≤ 0: in the previous month
-      for (let monday = firstMonday; monday <= lastDay; monday += 7) {
-        if (monday + 5 < 1) continue; // only the Sunday is in this month: nothing to show
-        const mark = document.createElement('div');
-        mark.className = 'week-mark';
-        mark.style.setProperty('--from', monday - 1);
-        mark.style.setProperty('--count', 6);
-        mark.appendChild(weekNumber(isoWeek(new Date(year, month, monday))));
-        weeks.appendChild(mark);
-      }
-
-      const summary = section.querySelector('.summary');
-      const count = workingDays(year, month, this.#days, isCurrentMonth ? todayDate : null);
-      if (!count) {
-        summary.textContent = t.noData;
-      } else {
-        summary.textContent = `${count.total} ${t.workdays}`;
-        if (isCurrentMonth) summary.textContent += ` · ${count.remaining} ${t.left}`;
-      }
-
-      return section;
-    }
-
-    /** Tooltip on the date label listing what shaded the day, and from which calendar. */
-    #addSourceTip(li, key, heading, items, t) {
-      const label = li.querySelector('.label');
-      const tip = document.createElement('span');
-      tip.className = 'tip';
-      tip.id = `tip-${key}`;
-      tip.setAttribute('role', 'tooltip');
-
-      const title = document.createElement('strong');
-      title.textContent = capitalize(heading);
-      const list = document.createElement('ul');
-      for (const item of items) {
-        const entry = document.createElement('li');
-        entry.textContent = item.name ? `${t.kinds[item.kind]}: ${item.name} ` : `${t.kinds[item.kind]} `;
-        const source = document.createElement('span');
-        source.className = 'src';
-        source.textContent = `(${item.calendar})`;
-        entry.appendChild(source);
-        list.appendChild(entry);
-      }
-      tip.append(title, list);
-      label.appendChild(tip);
-      label.tabIndex = 0;
-      label.setAttribute('aria-describedby', tip.id);
-      li.querySelector('.wd').removeAttribute('title'); // the tip replaces it
     }
   }
 

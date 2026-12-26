@@ -72,3 +72,18 @@ test('changing a note slot moves it to another day', async () => {
   assert.deepEqual(notesOn(view, '2027-12-17'), ['Flyttet']);
   view.remove();
 });
+
+test("buttons and checkboxes in a note are left alone", async () => {
+  const view = await mount({ datetime: '2027-12' });
+  const errors = [];
+  window.addEventListener('error', (event) => { errors.push(event.message); event.preventDefault(); });
+  const note = document.createElement('span');
+  note.slot = '2027-12-10';
+  note.innerHTML = '<button data-action="next">Mere</button><input type="checkbox">';
+  view.append(note);
+  note.querySelector('button').click();
+  note.querySelector('input').click();
+  assert.equal(view.shadowRoot.querySelector('h2').textContent, 'December 2027');
+  assert.deepEqual(errors, []);
+  view.remove();
+});
